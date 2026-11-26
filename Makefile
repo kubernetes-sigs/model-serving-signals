@@ -108,6 +108,10 @@ update-contract-golden: ## Regenerate the contract signals golden file.
 test-e2e: kind ## Run Dynamo mocker end-to-end tests in kind.
 	PATH="$(LOCALBIN):$$PATH" ./hack/test-e2e.sh
 
+.PHONY: test-e2e-gpu
+test-e2e-gpu: ## Run optional real-engine validation in an existing GPU cluster.
+	./hack/test-e2e-gpu.sh
+
 ##@ Grafana
 
 .PHONY: jsonnet
