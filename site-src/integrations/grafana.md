@@ -33,7 +33,7 @@ and import it in Grafana (**Dashboards → New → Import**), then pick your Pro
 | --- | --- |
 | Aggregated view | Request rate, running requests and queued requests, summed across everything selected |
 | Latency per workload | Request duration, time to first token and time per output token, at p50 and p99, for each workload |
-| Per pod | Request rate, running requests and queued requests for each pod |
+| Per pod | Request rate, running requests, queued requests and KV cache utilization for each pod |
 
 The **Per pod** row is where uneven load across replicas shows up, for example one pod's queue growing while the
 others stay empty.
@@ -52,6 +52,7 @@ not filter on them yet.
 | Signal | Type | Query |
 | --- | --- | --- |
 | `gen_ai.server.request.running`, `gen_ai.server.request.queued` | Gauge | Summed as is |
+| `gen_ai.server.kv_cache.utilization` | Gauge (ratio) | Max per pod, since a ratio can't be summed |
 | `gen_ai.server.request.duration` | Histogram | `rate()` of `_count` gives the request rate |
 | `gen_ai.server.request.duration`, `gen_ai.server.time_to_first_token`, `gen_ai.server.time_per_output_token` | Histogram | `histogram_quantile()` over `rate()` of `_bucket`, per workload |
 

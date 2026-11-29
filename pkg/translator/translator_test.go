@@ -39,6 +39,11 @@ vllm:e2e_request_latency_seconds_bucket{model_name="tiny",le="+Inf"} 3
 vllm:e2e_request_latency_seconds_count{model_name="tiny"} 3
 vllm:e2e_request_latency_seconds_sum{model_name="tiny"} 4.5
 `
+
+	vllmKVCacheExposition = `# HELP vllm:kv_cache_usage_perc KV-cache usage. 1 means 100 percent usage.
+# TYPE vllm:kv_cache_usage_perc gauge
+vllm:kv_cache_usage_perc{engine="0",model_name="tiny"} 0.25
+`
 )
 
 var (
@@ -89,5 +94,23 @@ func TestCollectScrapeErrorYieldsNothing(t *testing.T) {
 	}
 	if n := testutil.CollectAndCount(c); n != 0 {
 		t.Errorf("collected %d metrics after a scrape failure, want 0", n)
+	}
+}
+
+func TestCollectGauge(t *testing.T) {
+	kvProfile := &profile.Profile{
+		Name:    "vllm",
+		Signals: map[string]string{"gen_ai.server.kv_cache.utilization": "vllm:kv_cache_usage_perc"},
+	}
+	c, err := New(context.Background(), fakeScraper{exposition: vllmKVCacheExposition}, kvProfile, testScrapeTimeout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `# HELP gen_ai_server_kv_cache_utilization_ratio [ALPHA] Fraction of the device KV cache in use by requests, from 0 to 1. Engines may count in fixed-size blocks or tokens; a partly filled block counts as used. Cached entries that can be evicted count as free. When an engine reports several series (for example per KV pool or data-parallel rank), combine them with max, not sum.
+# TYPE gen_ai_server_kv_cache_utilization_ratio gauge
+gen_ai_server_kv_cache_utilization_ratio{engine="0",model_name="tiny"} 0.25
+`
+	if err := testutil.CollectAndCompare(c, strings.NewReader(want)); err != nil {
+		t.Fatal(err)
 	}
 }

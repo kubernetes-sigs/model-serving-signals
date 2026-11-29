@@ -120,6 +120,13 @@ local prometheus = g.query.prometheus;
         legend,
       ),
 
+    // Ratio gauge: max, not sum; the contract says several series of a ratio combine with max.
+    local gaugeMax(metric, labels, legend) =
+      target(
+        'max by (%s) (%s{%s})' % [by(labels), metric, selector],
+        legend,
+      ),
+
     // Histogram: quantile from the bucket counters' rate, per workload.
     local latencyPanel(title, description, metric) =
       panel(
@@ -205,6 +212,12 @@ local prometheus = g.query.prometheus;
             'short',
             [gaugeSum('gen_ai_server_request_queued', workloadLabels + ['pod'], podLegend)],
           ),
+          panel(
+            'KV cache utilization per pod',
+            "Fraction of the device KV cache in use on each pod (gen_ai.server.kv_cache.utilization), the max over the pod's series. Not every engine provides this signal.",
+            'percentunit',
+            [gaugeMax('gen_ai_server_kv_cache_utilization_ratio', workloadLabels + ['pod'], podLegend)],
+          ) + timeSeries.standardOptions.withMax(1),
         ], panelWidth=8, panelHeight=8)
       ),
   },

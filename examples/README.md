@@ -35,6 +35,8 @@ The vLLM example above also works for TensorRT-LLM (`trtllm-serve`) with these c
 - `trtllm-serve` answers `/metrics` with JSON iteration stats, not Prometheus text, so the exporter cannot parse it.
 - Prometheus metrics are served at `/prometheus/metrics`, and only when `return_perf_metrics: true` is set in the
   `trtllm-serve --config` file.
+- Set `enable_iter_perf_stats: true` in the same file as well, or `trtllm-serve` does not emit
+  `trtllm_kv_cache_utilization` and the exporter skips `gen_ai.server.kv_cache.utilization`.
 - Run the exporter with `--profile=/catalog/profiles/trt-llm.yaml` and `--engine-metrics-path=/prometheus/metrics`.
 
 ## Grafana dashboard

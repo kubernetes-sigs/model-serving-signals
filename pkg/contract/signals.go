@@ -38,6 +38,8 @@ var (
 const (
 	// requestCounterUnit is the OTel annotation unit for request counts.
 	requestCounterUnit = "{request}"
+	// ratioUnit is the OTel unit for a dimensionless ratio.
+	ratioUnit = "1"
 )
 
 // init registers the contract signals. Adding a signal to the contract means adding it here.
@@ -52,6 +54,7 @@ func init() {
 	// Signals defined by this project following the OpenTelemetry GenAI naming conventions until OpenTelemetry standardizes equivalents.
 	mustRegister(newSignal("gen_ai.server.request.queued", requestCounterUnit, otlptranslator.MetricTypeGauge, "Number of requests admitted by the server but not yet scheduled into a batch.", metrics.ALPHA))
 	mustRegister(newSignal("gen_ai.server.request.running", requestCounterUnit, otlptranslator.MetricTypeGauge, "Number of requests executing forward passes.", metrics.ALPHA))
+	mustRegister(newSignal("gen_ai.server.kv_cache.utilization", ratioUnit, otlptranslator.MetricTypeGauge, "Fraction of the device KV cache in use by requests, from 0 to 1. Engines may count in fixed-size blocks or tokens; a partly filled block counts as used. Cached entries that can be evicted count as free. When an engine reports several series (for example per KV pool or data-parallel rank), combine them with max, not sum.", metrics.ALPHA))
 }
 
 // mustRegister adds a signal to Signals. It panics on error, since init has no caller to return it to.
