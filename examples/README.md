@@ -36,3 +36,9 @@ The vLLM example above also works for TensorRT-LLM (`trtllm-serve`) with these c
 - Prometheus metrics are served at `/prometheus/metrics`, and only when `return_perf_metrics: true` is set in the
   `trtllm-serve --config` file.
 - Run the exporter with `--profile=/catalog/profiles/trt-llm.yaml` and `--engine-metrics-path=/prometheus/metrics`.
+
+## Grafana dashboard
+
+A Grafana dashboard for the contract signals, working the same for every engine, is in [`../grafana/`](../grafana/).
+See the [Grafana dashboard guide](https://model-serving-signals.sigs.k8s.io/integrations/grafana/) to import or
+customize it.

@@ -4,7 +4,7 @@ A *signal* is one engine-agnostic metric in the contract, named with OpenTelemet
 (e.g. `gen_ai.server.request.duration`). The exporter re-exposes each signal in Prometheus format, with the
 OTel-to-Prometheus naming rules applied automatically (`gen_ai_server_request_duration_seconds`).
 
-Adding a signal touches, at most, four places:
+Adding a signal touches the following places:
 
 | Step | Where | When |
 |------|-------|------|
@@ -12,6 +12,7 @@ Adding a signal touches, at most, four places:
 | 2. Map it in each engine profile | `catalog/profiles/<engine>.yaml` | Always, for every engine that provides it |
 | 3. Add a converter | `pkg/translator/translator.go` | Only if the signal uses an instrument type the translator does not re-emit yet |
 | 4. Update the contract documentation | [Model server contract](../reference/contract.md) | Always |
+| 5. Add it to the Grafana dashboard | [Adding a signal to the dashboard](https://github.com/kubernetes-sigs/model-serving-signals/tree/main/grafana#adding-a-signal-to-the-dashboard) | Always |
 
 ## 1. Declare the signal in the contract
 
@@ -100,6 +101,13 @@ Add the signal to the table in the [Model server contract](../reference/contract
 standard name, stability level, instrument type, unit, and semantics. Add the corresponding native metric name for each
 engine that provides it, matching the engine profiles; use `N/A` for engines that do not provide it.
 
+## 6. Add the signal to the Grafana dashboard
+
+The [Grafana dashboard](../integrations/grafana.md) shows every contract signal, so a new signal needs a panel;
+`make test` fails until it has one. Follow
+[Adding a signal to the dashboard](https://github.com/kubernetes-sigs/model-serving-signals/tree/main/grafana#adding-a-signal-to-the-dashboard)
+to add the panel, render the dashboard and update the dashboard guide.
+
 ## Checklist
 
 - [ ] Signal declared in `pkg/contract/signals.go` `init()` via `mustRegister(newSignalFromGenAiInstrument(...))` or `mustRegister(newSignal(...))` with a stability level
@@ -108,4 +116,6 @@ engine that provides it, matching the engine profiles; use `N/A` for engines tha
 - [ ] The translator re-emits the signal's instrument type, or a new converter was added with a test
 - [ ] `make test-e2e` passes and the signal appears as a subtest
 - [ ] Contract table in the [Model server contract](../reference/contract.md) updated with the signal and its engine mappings
+- [ ] Panel added to the Grafana dashboard, `make grafana-generate` run, and `grafana/dashboards_out/` committed
+- [ ] [Grafana dashboard guide](../integrations/grafana.md) lists the new panel
 - [ ] `go test ./...` passes

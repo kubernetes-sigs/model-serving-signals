@@ -10,6 +10,10 @@ See the [model server contract](reference/contract.md)
 for the complete metric table, including standard names, types, units, semantics,
 and engine-specific metric mappings.
 
+## Integrations
+
+- [Grafana dashboard](integrations/grafana.md) built on the contract signals, working the same for every engine.
+
 ## Design
 
 The motivation, scope, and design of this project are described in the

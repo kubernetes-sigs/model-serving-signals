@@ -1,0 +1,3 @@
+# Generated files: collapsed in GitHub diffs and excluded from the PR size label.
+grafana/dashboards_out/*.json linguist-generated=true
+grafana/jsonnetfile.lock.json linguist-generated=true
