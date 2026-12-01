@@ -29,3 +29,6 @@ go.work.sum
 
 # MkDocs build output
 site
+
+# Jsonnet dependencies installed by jb
+grafana/vendor/

@@ -20,6 +20,7 @@ plugins:
   - search
 markdown_extensions:
   - admonition
+  - attr_list
   - meta
   - pymdownx.details
   - pymdownx.highlight
@@ -36,6 +37,8 @@ markdown_extensions:
 nav:
   - Overview:
     - Introduction: index.md
+  - Integrations:
+    - Grafana Dashboard: integrations/grafana.md
   - Extending:
     - Adding a Signal: extending/adding-a-signal.md
     - Adding an Engine: extending/adding-an-engine.md

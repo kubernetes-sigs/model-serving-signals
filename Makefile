@@ -38,6 +38,15 @@ GOLANGCI_LINT ?= $(LOCALBIN)/golangci-lint
 GOLANGCI_LINT_VERSION ?= v2.15.0
 KIND ?= $(LOCALBIN)/kind
 KIND_VERSION ?= v0.33.0
+JSONNET ?= $(LOCALBIN)/jsonnet
+JSONNETFMT ?= $(LOCALBIN)/jsonnetfmt
+JSONNET_LINT ?= $(LOCALBIN)/jsonnet-lint
+JSONNET_VERSION ?= v0.22.0
+JB ?= $(LOCALBIN)/jb
+JB_VERSION ?= v0.6.0
+
+GRAFANA_DIR ?= grafana
+GRAFANA_OUT_DIR ?= $(GRAFANA_DIR)/dashboards_out
 
 ##@ General
 
@@ -88,7 +97,7 @@ verify-boilerplate: ## Verify license boilerplate headers on source files.
 	./hack/verify-boilerplate.sh
 
 .PHONY: test
-test: fmt vet lint verify-boilerplate ## Run unit tests.
+test: fmt vet lint verify-boilerplate verify-grafana ## Run unit tests.
 	go test $$(go list ./... | grep -v /test/e2e)
 
 .PHONY: update-contract-golden
@@ -98,6 +107,44 @@ update-contract-golden: ## Regenerate the contract signals golden file.
 .PHONY: test-e2e
 test-e2e: kind ## Run Dynamo mocker end-to-end tests in kind.
 	PATH="$(LOCALBIN):$$PATH" ./hack/test-e2e.sh
+
+##@ Grafana
+
+.PHONY: jsonnet
+jsonnet: $(LOCALBIN) ## Install jsonnet, jsonnetfmt, jsonnet-lint and jb locally if necessary.
+	@test -x $(JSONNET) && $(JSONNET) --version | grep -q $(JSONNET_VERSION) && test -x $(JSONNETFMT) && test -x $(JSONNET_LINT) || \
+		GOBIN=$(LOCALBIN) go install github.com/google/go-jsonnet/cmd/jsonnet@$(JSONNET_VERSION) \
+		github.com/google/go-jsonnet/cmd/jsonnetfmt@$(JSONNET_VERSION) \
+		github.com/google/go-jsonnet/cmd/jsonnet-lint@$(JSONNET_VERSION)
+	@# jb built with go install reports its version as "dev", so only check that it exists.
+	@test -x $(JB) || \
+		GOBIN=$(LOCALBIN) go install github.com/jsonnet-bundler/jsonnet-bundler/cmd/jb@$(JB_VERSION)
+
+.PHONY: grafana-vendor
+grafana-vendor: jsonnet ## Install the Grafana mixin's jsonnet dependencies.
+	cd $(GRAFANA_DIR) && $(JB) install
+
+.PHONY: grafana-generate
+grafana-generate: grafana-vendor ## Render the Grafana dashboards into GRAFANA_OUT_DIR.
+	rm -rf $(GRAFANA_OUT_DIR) && mkdir -p $(GRAFANA_OUT_DIR)
+	$(JSONNET) -J $(GRAFANA_DIR)/vendor -S -m $(GRAFANA_OUT_DIR) \
+		-e 'local d = (import "$(GRAFANA_DIR)/mixin.libsonnet").grafanaDashboards; {[f]: std.manifestJsonEx(d[f], "  ") + "\n" for f in std.objectFields(d)}'
+
+.PHONY: grafana-fmt
+grafana-fmt: jsonnet ## Format the Grafana mixin's jsonnet sources.
+	$(JSONNETFMT) -i $(GRAFANA_DIR)/mixin.libsonnet
+
+.PHONY: grafana-lint
+grafana-lint: grafana-vendor ## Lint the Grafana mixin's jsonnet sources.
+	$(JSONNETFMT) --test $(GRAFANA_DIR)/mixin.libsonnet
+	$(JSONNET_LINT) -J $(GRAFANA_DIR)/vendor $(GRAFANA_DIR)/mixin.libsonnet
+
+.PHONY: verify-grafana
+verify-grafana: grafana-lint grafana-generate ## Verify the committed dashboards match the mixin source.
+	@# Compares with the index, so staged changes count; untracked files mean a dashboard was never added.
+	@git diff --quiet -- $(GRAFANA_OUT_DIR) && test -z "$$(git ls-files --others --exclude-standard -- $(GRAFANA_OUT_DIR))" || \
+		(git status --short -- $(GRAFANA_OUT_DIR); \
+		echo "$(GRAFANA_OUT_DIR) is out of date; run 'make grafana-generate' and commit the result."; exit 1)
 
 .PHONY: image-build
 image-build: ## Build the multi-arch image for PLATFORMS with buildx (add PUSH=--push to push).
