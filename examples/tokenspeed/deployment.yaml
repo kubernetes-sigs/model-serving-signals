@@ -24,8 +24,8 @@ spec:
           emptyDir: {}
       containers:
         - name: tokenspeed
-          # Official nightly-621b53 image, pinned to its linux/amd64 manifest.
-          image: lightseekorg/tokenspeed@sha256:f9299c4efe88f79c1da9e6d73227fdbbb38d1fa25e1ffab49b3e59eeeb9ee46a
+          # Official nightly-c47e7a image, pinned to its linux/amd64 manifest.
+          image: lightseekorg/tokenspeed@sha256:28b32ae0ffb4b0a518ce237a0d4900c38b1f200dbe80955343122ac71efa9974
           command: ["tokenspeed", "serve"]
           args:
             - Qwen/Qwen3-0.6B
