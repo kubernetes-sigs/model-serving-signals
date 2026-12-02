@@ -26,6 +26,7 @@ func TestPrometheusName(t *testing.T) {
 		"request duration gets unit suffix": {"gen_ai.server.request.duration", "gen_ai_server_request_duration_seconds"},
 		"time to first token":               {"gen_ai.server.time_to_first_token", "gen_ai_server_time_to_first_token_seconds"},
 		"unit gauge has no suffix":          {"gen_ai.server.request.queued", "gen_ai_server_request_queued"},
+		"ratio gauge gets ratio suffix":     {"gen_ai.server.kv_cache.utilization", "gen_ai_server_kv_cache_utilization_ratio"},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {

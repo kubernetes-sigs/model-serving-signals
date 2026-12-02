@@ -8,3 +8,5 @@ signals:
   gen_ai.server.time_per_output_token: trtllm_time_per_output_token_seconds # histogram, seconds
   gen_ai.server.request.queued: trtllm_num_requests_waiting # gauge
   gen_ai.server.request.running: trtllm_num_requests_running # gauge
+  # trtllm-serve emits this only with enable_iter_perf_stats: true in the --config file (default false).
+  gen_ai.server.kv_cache.utilization: trtllm_kv_cache_utilization # gauge, 0-1

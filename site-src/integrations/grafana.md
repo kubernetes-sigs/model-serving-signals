@@ -7,7 +7,7 @@ TokenSpeed and any other engine the exporter supports, with no changes.
 The dashboard is written in Jsonnet as a [monitoring mixin](https://monitoring.mixins.dev/) and lives in
 [`grafana/`](https://github.com/kubernetes-sigs/model-serving-signals/tree/main/grafana).
 
-![Model Serving Signals dashboard showing aggregated, per-workload latency and per-pod panels for vLLM, SGLang and TensorRT-LLM](../images/grafana-dashboard.webp){ width="1600" height="1076" loading=lazy }
+![Model Serving Signals dashboard showing aggregated, per-workload latency and per-pod panels, including KV cache utilization, for vLLM, SGLang and TensorRT-LLM](../images/grafana-dashboard.webp){ width="1600" height="1480" loading=lazy }
 
 The screenshot shows vLLM, SGLang and TensorRT-LLM running side by side on the Dynamo mocker, with the optional
 cluster dropdown enabled.
@@ -33,7 +33,7 @@ and import it in Grafana (**Dashboards → New → Import**), then pick your Pro
 | --- | --- |
 | Aggregated view | Request rate, running requests and queued requests, summed across everything selected |
 | Latency per workload | Request duration, time to first token and time per output token, at p50 and p99, for each workload |
-| Per pod | Request rate, running requests and queued requests for each pod |
+| Per pod | Request rate, running requests, queued requests and KV cache utilization for each pod |
 
 The **Per pod** row is where uneven load across replicas shows up, for example one pod's queue growing while the
 others stay empty.
@@ -52,6 +52,7 @@ not filter on them yet.
 | Signal | Type | Query |
 | --- | --- | --- |
 | `gen_ai.server.request.running`, `gen_ai.server.request.queued` | Gauge | Summed as is |
+| `gen_ai.server.kv_cache.utilization` | Gauge (ratio) | Max per pod, since a ratio can't be summed |
 | `gen_ai.server.request.duration` | Histogram | `rate()` of `_count` gives the request rate |
 | `gen_ai.server.request.duration`, `gen_ai.server.time_to_first_token`, `gen_ai.server.time_per_output_token` | Histogram | `histogram_quantile()` over `rate()` of `_bucket`, per workload |
 

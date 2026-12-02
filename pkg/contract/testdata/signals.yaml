@@ -1,3 +1,12 @@
+- description: '[ALPHA] Fraction of the device KV cache in use by requests, from 0
+    to 1. Engines may count in fixed-size blocks or tokens; a partly filled block
+    counts as used. Cached entries that can be evicted count as free. When an engine
+    reports several series (for example per KV pool or data-parallel rank), combine
+    them with max, not sum.'
+  name: gen_ai.server.kv_cache.utilization
+  prometheusName: gen_ai_server_kv_cache_utilization_ratio
+  type: gauge
+  unit: "1"
 - description: '[ALPHA] Generative AI server request duration such as time-to-last
     byte or last output token.'
   name: gen_ai.server.request.duration

@@ -10,3 +10,4 @@ signals:
   gen_ai.server.time_per_output_token: vllm:request_time_per_output_token_seconds # histogram, seconds
   gen_ai.server.request.queued: vllm:num_requests_waiting # gauge
   gen_ai.server.request.running: vllm:num_requests_running # gauge
+  gen_ai.server.kv_cache.utilization: vllm:kv_cache_usage_perc # gauge, 0-1 despite the "_perc" name

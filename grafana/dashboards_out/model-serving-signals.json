@@ -457,6 +457,50 @@
       ],
       "title": "Queued requests per pod",
       "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$datasource"
+      },
+      "description": "Fraction of the device KV cache in use on each pod (gen_ai.server.kv_cache.utilization), the max over the pod's series. Not every engine provides this signal.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "max": 1,
+          "min": 0,
+          "unit": "percentunit"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 27
+      },
+      "id": 13,
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "v13.0.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$datasource"
+          },
+          "expr": "max by (namespace, job, pod) (gen_ai_server_kv_cache_utilization_ratio{namespace=~\"$namespace\", job=~\"$job\", pod=~\"$pod\"})",
+          "legendFormat": "{{namespace}}/{{job}}/{{pod}}"
+        }
+      ],
+      "title": "KV cache utilization per pod",
+      "type": "timeseries"
     }
   ],
   "refresh": "30s",
