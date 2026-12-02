@@ -35,6 +35,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -111,6 +112,7 @@ func TestRealEngine(t *testing.T) {
 	})
 
 	waitServable(t, ep, model)
+	waitForInference(t, ep, model, 5*time.Minute)
 	checkExporter(t, prof, ep, model)
 }
 
@@ -239,6 +241,111 @@ func infer(ctx context.Context, client *http.Client, completionsURL, model strin
 		return fmt.Errorf("unexpected status %s from %s", resp.Status, completionsURL)
 	}
 	return nil
+}
+
+const (
+	inferenceAttemptTimeout = 30 * time.Second
+	inferenceRetryInterval  = time.Second
+	inferenceResponseLimit  = 1 << 20
+)
+
+func waitForInference(t *testing.T, ep endpoints, model string, timeout time.Duration) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), timeout)
+	defer cancel()
+
+	var lastDetail string
+	for {
+		attemptCtx, cancelAttempt := context.WithTimeout(ctx, inferenceAttemptTimeout)
+		ready, detail, err := inferenceReadyAttempt(attemptCtx, ep, model)
+		cancelAttempt()
+
+		if err != nil {
+			t.Fatalf("inference readiness probe failed: %v", err)
+		}
+		if ready {
+			return
+		}
+		lastDetail = detail
+
+		timer := time.NewTimer(inferenceRetryInterval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			t.Fatalf(
+				"model %q did not complete inference within %s; last attempt: %s",
+				model,
+				timeout,
+				lastDetail,
+			)
+		case <-timer.C:
+		}
+	}
+}
+
+func inferenceReadyAttempt(
+	ctx context.Context,
+	ep endpoints,
+	model string,
+) (ready bool, retryDetail string, err error) {
+	requestBody, err := json.Marshal(map[string]any{
+		"model":      model,
+		"prompt":     "readiness probe",
+		"max_tokens": 1,
+	})
+	if err != nil {
+		return false, "", fmt.Errorf("marshal inference probe: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		ep.inferenceURL("/v1/completions"),
+		bytes.NewReader(requestBody),
+	)
+	if err != nil {
+		return false, "", fmt.Errorf("create inference probe: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := ep.client.Do(req)
+	if err != nil {
+		// During startup, the endpoint may not yet accept connections.
+		return false, err.Error(), nil
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	responseBody, err := io.ReadAll(io.LimitReader(resp.Body, inferenceResponseLimit))
+	if err != nil {
+		return false, err.Error(), nil
+	}
+
+	detail := strings.TrimSpace(string(responseBody))
+	if len(detail) > 512 {
+		detail = detail[:512]
+	}
+
+	if resp.StatusCode >= http.StatusInternalServerError {
+		return false, fmt.Sprintf("HTTP %s: %s", resp.Status, detail), nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return false, "", fmt.Errorf("inference probe returned HTTP %s: %s", resp.Status, detail)
+	}
+
+	var result struct {
+		Choices []struct {
+			FinishReason *string `json:"finish_reason"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(responseBody, &result); err != nil {
+		return false, "", fmt.Errorf("decode inference response: %w", err)
+	}
+	if len(result.Choices) == 0 || result.Choices[0].FinishReason == nil {
+		return false, "", fmt.Errorf("HTTP 200 response had no completed choice: %s", detail)
+	}
+
+	return true, "", nil
 }
 
 // compareFamilies asserts the emitted contract family carries exactly the

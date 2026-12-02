@@ -43,7 +43,7 @@ spec:
               containerPort: 8000
           readinessProbe:
             httpGet:
-              path: /health
+              path: /readiness
               port: inference
             periodSeconds: 5
           resources:

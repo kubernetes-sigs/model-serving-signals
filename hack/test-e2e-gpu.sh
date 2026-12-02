@@ -109,7 +109,7 @@ export E2E_REAL_ENGINE_METRICS_PORT="${ENGINE_METRICS_PORT}"
 export E2E_REAL_EXPORTER_PORT=9464
 
 output="$(mktemp)"
-if ! go test -count=1 -v -run '^TestRealEngine$' ./test/e2e/... 2>&1 | tee "${output}"; then
+if ! go test -timeout=10m -count=1 -v -run '^TestRealEngine$' ./test/e2e/... 2>&1 | tee "${output}"; then
   rm -f "${output}"
   exit 1
 fi
