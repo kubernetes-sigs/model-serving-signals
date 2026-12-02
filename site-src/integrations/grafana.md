@@ -7,7 +7,7 @@ TokenSpeed and any other engine the exporter supports, with no changes.
 The dashboard is written in Jsonnet as a [monitoring mixin](https://monitoring.mixins.dev/) and lives in
 [`grafana/`](https://github.com/kubernetes-sigs/model-serving-signals/tree/main/grafana).
 
-![Model Serving Signals dashboard showing aggregated, per-workload latency and per-pod panels for vLLM, SGLang and TensorRT-LLM](../images/grafana-dashboard.webp){ width="1600" height="1076" loading=lazy }
+![Model Serving Signals dashboard showing aggregated, per-workload latency and per-pod panels, including KV cache utilization, for vLLM, SGLang and TensorRT-LLM](../images/grafana-dashboard.webp){ width="1600" height="1480" loading=lazy }
 
 The screenshot shows vLLM, SGLang and TensorRT-LLM running side by side on the Dynamo mocker, with the optional
 cluster dropdown enabled.
