@@ -55,24 +55,22 @@ unit becomes a suffix, counters get `_total`), so the test documents what consum
 
 ## 2. Map the signal in the engine profiles
 
-Each engine profile in [`catalog/profiles/`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/catalog/profiles/) maps contract signals to PromQL over the current scrape.
-For a direct selector, including a bare metric name, the native instrument type must match the signal.
-Histogram selectors preserve buckets, count and sum. A gauge mapping can also compute its value from
-several samples, as in the running-request example below.
+Each engine profile in [`catalog/profiles/`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/catalog/profiles/) maps contract signals to PromQL instant-vector selectors over the current scrape.
+A bare metric name selects the whole family. Add label matchers to export a subset of its samples.
+Histogram selectors preserve buckets, count and sum.
 
 ```yaml
 name: vllm
 signals:
   gen_ai.server.request.duration: vllm:e2e_request_latency_seconds # histogram, seconds
-  gen_ai.server.request.running: sum by (model_name) (vllm:num_requests_running)
+  gen_ai.server.request.running: vllm:num_requests_running{model_name="example"}
 ```
 
 Add a line for every engine that exposes an equivalent metric. If an engine does not provide the signal,
 leave it out: an absent key means "this engine does not have it" and the exporter skips it.
 
-The exporter logs direct-selector type mismatches at scrape time. Gauge expressions must return an instant
-vector of float samples. The exporter rejects range selectors, subqueries, time offsets and `@` modifiers
-when it loads the mappings.
+The native instrument type must match the contract signal. The exporter logs mismatches during collection.
+It rejects computed expressions and selectors that request historical data when it loads the profile.
 
 ## 3. Add a converter if the signal type is new
 
@@ -93,13 +91,13 @@ the exporter refuses to start with `unsupported ... signal`. To support it:
 
 ## 4. Verify end-to-end
 
-Selectors and expressions can be tested end to end against simulated inference engines. The current
+Selectors can be tested end to end against simulated inference engines. The current
 [`test/e2e` harness](https://github.com/kubernetes-sigs/model-serving-signals/tree/main/test/e2e)
 looks up mapping strings as native metric names in `checkExporter` and `waitForRunning`. Extending those
-helpers to check label selectors and computed gauges is planned as a follow-up.
+helpers to check label selectors is planned as a follow-up.
 
-Run `make test-e2e` for the catalog profiles currently covered by the simulators. When adding a selector
-or expression, also verify its expected samples against a real or saved engine scrape.
+Run `make test-e2e` for the catalog profiles currently covered by the simulators. When adding a selector,
+also verify its expected samples against a real or saved engine scrape.
 
 ## 5. Update the contract documentation
 

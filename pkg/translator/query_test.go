@@ -37,14 +37,12 @@ engine:requests{model="a",rank="0",state="running"} 3
 engine:requests{model="a",rank="1",state="running"} 5
 engine:requests{model="a",rank="0",state="queued"} 2
 engine:requests{model="a",rank="1",state="queued"} 1
-# TYPE engine:capacity gauge
-engine:capacity{model="a"} 2
 # TYPE engine:empty gauge
 engine:empty{app_key=""} 3
 `
 )
 
-func TestCollectPromQL(t *testing.T) {
+func TestCollectSelectors(t *testing.T) {
 	tests := []struct{ name, expression, samples string }{
 		{
 			name:       "label selector",
@@ -64,53 +62,18 @@ gen_ai_server_request_running{model="a",rank="1",state="running"} 5
 			samples:    "gen_ai_server_request_running{model=\"a\",rank=\"0\",state=\"running\"} 3\n",
 		},
 		{
-			name:       "sum aggregation",
-			expression: `sum by (model) (engine:requests{state="running"})`,
-			samples:    "gen_ai_server_request_running{model=\"a\"} 8\n",
+			name:       "empty label is omitted",
+			expression: `engine:empty{app_key=""}`,
+			samples:    "gen_ai_server_request_running 3\n",
 		},
-		{
-			name:       "subtraction after label removal",
-			expression: `sum without (state) (engine:requests{state="running"}) - sum without (state) (engine:requests{state="queued"})`,
-			samples: `gen_ai_server_request_running{model="a",rank="0"} 1
-gen_ai_server_request_running{model="a",rank="1"} 4
-`,
-		},
-		{
-			name:       "function and scalar arithmetic",
-			expression: `clamp_max(sum(engine:requests{state="running"}) * 2, 10)`,
-			samples:    "gen_ai_server_request_running 10\n",
-		},
-		{
-			name:       "explicit vector matching",
-			expression: `engine:requests{state="running"} / on(model) group_left engine:capacity`,
-			samples: `gen_ai_server_request_running{model="a",rank="0",state="running"} 1.5
-gen_ai_server_request_running{model="a",rank="1",state="running"} 2.5
-`,
-		},
-		{
-			name:       "function over classic histogram buckets",
-			expression: `histogram_quantile(0.5, vllm:e2e_request_latency_seconds_bucket)`,
-			samples:    "gen_ai_server_request_running{model_name=\"tiny\"} 0.75\n",
-		},
-		{
-			name:       "vector matching normalizes empty label values",
-			expression: "engine:empty - engine:empty",
-			samples:    "gen_ai_server_request_running 0\n",
-		},
-		{name: "absent metric", expression: `engine:missing - engine:capacity`},
-		{name: "unmatched labels", expression: `engine:requests - engine:capacity`},
-		{name: "query type mismatch", expression: `engine:counter`},
-		{
-			name:       "expression emits counter input as gauge",
-			expression: `sum(engine:counter)`,
-			samples:    "gen_ai_server_request_running 4\n",
-		},
-		{name: "runtime vector matching error", expression: `engine:requests / on(model) engine:requests`},
+		{name: "absent metric", expression: "engine:missing"},
+		{name: "unmatched labels", expression: `engine:requests{state="missing"}`},
+		{name: "type mismatch", expression: "engine:counter"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			prof := &profile.Profile{Name: queryEngineName, Signals: map[string]string{queryRunningSignal: test.expression}}
-			exposition := queryExposition + vllmExpositionTiny + "# TYPE engine:counter counter\nengine:counter 4\n"
+			exposition := queryExposition + "# TYPE engine:counter counter\nengine:counter 4\n"
 			c, err := New(context.Background(), fakeScraper{exposition: exposition}, prof, testScrapeTimeout)
 			require.NoError(t, err)
 			want := ""
@@ -125,70 +88,41 @@ gen_ai_server_request_running{model="a",rank="1",state="running"} 2.5
 
 func TestCollectRejectsDuplicateOutputLabels(t *testing.T) {
 	const exposition = `# TYPE engine:first gauge
-engine:first{model="a"} 3
+engine:first{model="a",app_key=""} 3
 engine:first{model="b"} 4
 # TYPE engine:second gauge
 engine:second{model="a"} 2
 `
-	for _, expression := range []string{
-		`engine:first or on(__name__, model) engine:second`,
-		`{__name__=~"engine:(first|second)"}`,
-	} {
-		t.Run(expression, func(t *testing.T) {
-			var logs strings.Builder
-			logger := funcr.New(func(_, message string) { logs.WriteString(message) }, funcr.Options{})
-			prof := &profile.Profile{Name: queryEngineName, Signals: map[string]string{
-				queryRunningSignal:             expression,
-				"gen_ai.server.request.queued": "engine:second",
-			}}
-			c, err := New(context.Background(), fakeScraper{exposition: exposition}, prof, testScrapeTimeout, WithLogger(logger))
-			require.NoError(t, err)
-			// Reject the entire ambiguous mapping without breaking other signals.
-			want := `# HELP gen_ai_server_request_queued [ALPHA] Number of requests admitted by the server but not yet scheduled into a batch.
+	const selector = `{__name__=~"engine:(first|second)"}`
+	var logs strings.Builder
+	logger := funcr.New(func(_, message string) { logs.WriteString(message) }, funcr.Options{})
+	prof := &profile.Profile{Name: queryEngineName, Signals: map[string]string{
+		queryRunningSignal:             selector,
+		"gen_ai.server.request.queued": "engine:second",
+	}}
+	c, err := New(context.Background(), fakeScraper{exposition: exposition}, prof, testScrapeTimeout, WithLogger(logger))
+	require.NoError(t, err)
+	// Reject the entire ambiguous mapping without breaking other signals.
+	want := `# HELP gen_ai_server_request_queued [ALPHA] Number of requests admitted by the server but not yet scheduled into a batch.
 # TYPE gen_ai_server_request_queued gauge
 gen_ai_server_request_queued{model="a"} 2
 `
-			require.NoError(t, testutil.CollectAndCompare(c, strings.NewReader(want)))
-			require.Contains(t, logs.String(), "duplicate label set")
-			require.Contains(t, logs.String(), queryRunningSignal)
-		})
-	}
+	require.NoError(t, testutil.CollectAndCompare(c, strings.NewReader(want)))
+	require.Contains(t, logs.String(), "duplicate label set")
+	require.Contains(t, logs.String(), queryRunningSignal)
 }
 
 func TestCollectLogsEmptyMapping(t *testing.T) {
-	for _, expression := range []string{
-		`engine:requests{state="missing"}`,
-		`engine:missing - engine:capacity`,
-	} {
-		t.Run(expression, func(t *testing.T) {
-			var logs strings.Builder
-			logger := funcr.New(func(_, message string) { logs.WriteString(message) }, funcr.Options{Verbosity: 1})
-			prof := &profile.Profile{Name: queryEngineName, Signals: map[string]string{queryRunningSignal: expression}}
-			c, err := New(context.Background(), fakeScraper{exposition: queryExposition}, prof, testScrapeTimeout, WithLogger(logger))
-			require.NoError(t, err)
-			require.NoError(t, testutil.CollectAndCompare(c, strings.NewReader("")))
-			require.Contains(t, logs.String(), "Mapping returned no metrics")
-			require.Contains(t, logs.String(), queryRunningSignal)
-			require.Contains(t, logs.String(), "native")
-		})
-	}
-}
-
-func TestCollectRunningDifference(t *testing.T) {
-	prof := &profile.Profile{Name: queryEngineName, Signals: map[string]string{
-		queryRunningSignal: "engine:admitted - engine:waiting",
-	}}
-	c, err := New(context.Background(), fakeScraper{exposition: `# TYPE engine:admitted gauge
-engine:admitted{model_name="test",app_key=""} 3
-# TYPE engine:waiting gauge
-engine:waiting{model_name="test",app_key=""} 2
-`}, prof, testScrapeTimeout)
+	const expression = `engine:requests{state="missing"}`
+	var logs strings.Builder
+	logger := funcr.New(func(_, message string) { logs.WriteString(message) }, funcr.Options{Verbosity: 1})
+	prof := &profile.Profile{Name: queryEngineName, Signals: map[string]string{queryRunningSignal: expression}}
+	c, err := New(context.Background(), fakeScraper{exposition: queryExposition}, prof, testScrapeTimeout, WithLogger(logger))
 	require.NoError(t, err)
-	want := `# HELP gen_ai_server_request_running [ALPHA] Number of requests executing forward passes.
-# TYPE gen_ai_server_request_running gauge
-gen_ai_server_request_running{model_name="test"} 1
-`
-	require.NoError(t, testutil.CollectAndCompare(c, strings.NewReader(want), "gen_ai_server_request_running"))
+	require.NoError(t, testutil.CollectAndCompare(c, strings.NewReader("")))
+	require.Contains(t, logs.String(), "Mapping returned no metrics")
+	require.Contains(t, logs.String(), queryRunningSignal)
+	require.Contains(t, logs.String(), "native")
 }
 
 func TestCollectHistogramSelector(t *testing.T) {
@@ -214,23 +148,27 @@ gen_ai_server_request_duration_seconds_count{model_name="tiny"} 3
 }
 
 func TestNewRejectsInvalidPromQL(t *testing.T) {
+	const wantSelector = "must be an instant-vector selector"
+	const wantCurrentScrape = "time modifiers are unsupported"
 	tests := []struct{ signal, expression, errorText string }{
 		{queryRunningSignal, "sum(", "parse error"},
-		{queryRunningSignal, "1 + 2", "must return an instant vector"},
-		{queryRunningSignal, "engine:requests[5m]", "range selector is unsupported"},
-		{queryRunningSignal, "sum(rate(engine:requests[5m]))", "range selector is unsupported"},
-		{queryRunningSignal, "engine:capacity - engine:requests offset 5m", "offset modifier is unsupported"},
-		{queryRunningSignal, "engine:requests offset -5m", "offset modifier is unsupported"},
-		{queryRunningSignal, "engine:requests @ 0", "@ modifier is unsupported"},
-		{queryRunningSignal, "sum(engine:requests @ end())", "@ modifier is unsupported"},
-		{queryRunningSignal, "max_over_time(sum(engine:requests)[5m:])", "subquery is unsupported"},
-		{queryDurationSignal, "sum(engine:latency)", "histogram mappings require"},
+		{queryRunningSignal, `{state=~".*"}`, "non-empty matcher"},
+		{queryRunningSignal, "1 + 2", wantSelector},
+		{queryRunningSignal, "engine:total - engine:waiting", wantSelector},
+		{queryRunningSignal, "sum(engine:requests)", wantSelector},
+		{queryRunningSignal, "engine:requests[5m]", wantSelector},
+		{queryRunningSignal, "engine:requests[5m:]", wantSelector},
+		{queryRunningSignal, "engine:requests offset -5m", wantCurrentScrape},
+		{queryRunningSignal, "engine:requests @ 0", wantCurrentScrape},
+		{queryRunningSignal, "engine:requests @ end()", wantCurrentScrape},
+		{queryDurationSignal, "sum(engine:latency)", wantSelector},
 	}
 	for _, test := range tests {
 		t.Run(test.expression, func(t *testing.T) {
 			prof := &profile.Profile{Name: queryEngineName, Signals: map[string]string{test.signal: test.expression}}
 			_, err := New(context.Background(), fakeScraper{}, prof, testScrapeTimeout)
 			require.ErrorContains(t, err, test.errorText)
+			require.ErrorContains(t, err, test.signal)
 		})
 	}
 }

@@ -17,18 +17,13 @@ limitations under the License.
 package translator
 
 import (
-	"context"
 	"fmt"
-	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/prometheus/common/model"
-	"github.com/prometheus/otlptranslator"
 	"github.com/prometheus/prometheus/model/labels"
-	"github.com/prometheus/prometheus/promql"
 	"github.com/prometheus/prometheus/promql/parser"
-	"github.com/prometheus/prometheus/storage"
 
 	"sigs.k8s.io/model-serving-signals/pkg/contract"
 )
@@ -42,50 +37,14 @@ func newMapping(signal *contract.Signal, source string) (mapping, error) {
 	if err != nil {
 		return mapping{}, fmt.Errorf("signal '%s': %w", signal.Name, err)
 	}
-	if feature := unsupportedTimeFeature(expr); feature != "" {
-		return mapping{}, fmt.Errorf("signal '%s': %s is unsupported because mappings only see the current scrape", signal.Name, feature)
+	selector, ok := expr.(*parser.VectorSelector)
+	if !ok {
+		return mapping{}, fmt.Errorf("signal '%s': mapping must be an instant-vector selector over the current scrape", signal.Name)
 	}
-	if expr.Type() != parser.ValueTypeVector {
-		return mapping{}, fmt.Errorf("signal '%s': mapping must return an instant vector, got %s", signal.Name, expr.Type())
+	if selector.OriginalOffset != 0 || selector.OriginalOffsetExpr != nil || selector.Timestamp != nil || selector.StartOrEnd != 0 {
+		return mapping{}, fmt.Errorf("signal '%s': time modifiers are unsupported because mappings only see the current scrape", signal.Name)
 	}
-	for {
-		paren, ok := expr.(*parser.ParenExpr)
-		if !ok {
-			break
-		}
-		expr = paren.Expr
-	}
-	m := mapping{signal: signal, native: source, convert: convert}
-	if selector, ok := expr.(*parser.VectorSelector); ok {
-		m.selector = selector
-	}
-	if signal.Type == otlptranslator.MetricTypeHistogram && m.selector == nil {
-		return mapping{}, fmt.Errorf("signal '%s': histogram mappings require a current-scrape vector selector", signal.Name)
-	}
-	return m, nil
-}
-
-// unsupportedTimeFeature returns the first construct that requests data outside the current scrape.
-func unsupportedTimeFeature(node parser.Node) string {
-	switch n := node.(type) {
-	case *parser.MatrixSelector:
-		return "range selector"
-	case *parser.SubqueryExpr:
-		return "subquery"
-	case *parser.VectorSelector:
-		if n.OriginalOffset != 0 || n.OriginalOffsetExpr != nil {
-			return "offset modifier"
-		}
-		if n.Timestamp != nil || n.StartOrEnd != 0 {
-			return "@ modifier"
-		}
-	}
-	for child := range parser.ChildrenIter(node) {
-		if feature := unsupportedTimeFeature(child); feature != "" {
-			return feature
-		}
-	}
-	return ""
+	return mapping{signal: signal, native: source, convert: convert, selector: selector}, nil
 }
 
 // selectMetrics filters whole metric families, preserving classic histogram samples and types.
@@ -100,7 +59,7 @@ func (m mapping) selectMetrics(families map[string]*dto.MetricFamily) ([]prometh
 		for _, sample := range family.GetMetric() {
 			ls := labelsOf(sample)
 			ls[string(model.MetricNameLabel)] = family.GetName()
-			if matches(m.selector.LabelMatchers, func(name string) string { return ls[name] }) {
+			if matches(m.selector.LabelMatchers, ls) {
 				delete(ls, string(model.MetricNameLabel))
 				if err := m.checkLabels(seen, ls); err != nil {
 					return nil, err
@@ -120,37 +79,6 @@ func (m mapping) selectMetrics(families map[string]*dto.MetricFamily) ([]prometh
 	return metrics, nil
 }
 
-func (m mapping) evaluate(ctx context.Context, engine *promql.Engine, snapshot storage.Queryable, now time.Time) ([]prometheus.Metric, error) {
-	query, err := engine.NewInstantQuery(ctx, snapshot, nil, m.native, now)
-	if err != nil {
-		return nil, err
-	}
-	defer query.Close()
-	vector, err := query.Exec(ctx).Vector()
-	if err != nil {
-		return nil, err
-	}
-	metrics := make([]prometheus.Metric, 0, len(vector))
-	seen := make(map[string]struct{}, len(vector))
-	for _, sample := range vector {
-		if sample.H != nil {
-			return nil, fmt.Errorf("signal '%s': gauge expression returned a histogram", m.signal.Name)
-		}
-		ls := sample.Metric.Map()
-		delete(ls, string(model.MetricNameLabel))
-		if err := m.checkLabels(seen, ls); err != nil {
-			return nil, err
-		}
-		desc := prometheus.NewDesc(m.signal.PrometheusName, m.signal.Description, nil, ls)
-		metric, err := prometheus.NewConstMetric(desc, prometheus.GaugeValue, sample.F)
-		if err != nil {
-			return nil, err
-		}
-		metrics = append(metrics, metric)
-	}
-	return metrics, nil
-}
-
 // checkLabels rejects series that collide when renamed to the contract metric.
 func (m mapping) checkLabels(seen map[string]struct{}, ls map[string]string) error {
 	key := labels.FromMap(ls).String()
@@ -161,9 +89,9 @@ func (m mapping) checkLabels(seen map[string]struct{}, ls map[string]string) err
 	return nil
 }
 
-func matches(matchers []*labels.Matcher, value func(string) string) bool {
+func matches(matchers []*labels.Matcher, ls prometheus.Labels) bool {
 	for _, matcher := range matchers {
-		if !matcher.Matches(value(matcher.Name)) {
+		if !matcher.Matches(ls[matcher.Name]) {
 			return false
 		}
 	}

@@ -28,8 +28,7 @@ signals:
 ```
 
 Use a native metric name or a selector such as `engine:requests{state="queued"}` to export matching
-samples of the same instrument type as the signal. For a gauge, you can also compute a float value
-from the current scrape, for example `sum by (model_name) (engine:requests{state="queued"})`.
+samples of the same instrument type as the signal from the current scrape.
 See [Adding a new signal](adding-a-signal.md#2-map-the-signal-in-the-engine-profiles).
 
 The profile loader checks these fields:
@@ -56,7 +55,7 @@ curl -s localhost:9464/metrics
 ```
 
 Each mapped signal should appear under its contract name, e.g. `gen_ai_server_request_duration_seconds`, with
-the selector's labels or the labels produced by the expression. A type mismatch for a direct selector shows up in
+the selected sample's non-empty labels. A type mismatch shows up in
 the exporter log as `Failed to convert native metric`.
 
 ## 4. Add end-to-end coverage
