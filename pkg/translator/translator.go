@@ -17,7 +17,7 @@ limitations under the License.
 // Package translator converts an engine's native metrics into contract signals.
 //
 // The Collector scrapes the engine on every Prometheus collection, looks up each contract signal's
-// native metric in the engine profile, and re-emits that metric family under the contract name. The
+// PromQL selector in the engine profile, and emits matching samples under the contract name. A selected
 // native metric must have the same instrument type as the contract signal; the converter for each
 // signal type is chosen by converterFor. Supporting a new engine means adding a profile, not code.
 package translator
@@ -33,6 +33,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/prometheus/otlptranslator"
+	"github.com/prometheus/prometheus/promql/parser"
 
 	"sigs.k8s.io/model-serving-signals/pkg/contract"
 	"sigs.k8s.io/model-serving-signals/pkg/profile"
@@ -54,9 +55,10 @@ func converterFor(signal *contract.Signal) (converter, error) {
 
 // mapping binds a contract signal to the engine's native metric that provides it.
 type mapping struct {
-	signal  *contract.Signal
-	native  string
-	convert converter
+	signal   *contract.Signal
+	native   string
+	convert  converter
+	selector *parser.VectorSelector
 }
 
 // Collector is a prometheus.Collector that exposes an engine's metrics as contract signals.
@@ -93,12 +95,12 @@ func New(ctx context.Context, scraper Scraper, engineProfile *profile.Profile, t
 			c.logger.V(1).Info("Engine does not provide contract signal", "engine", engineProfile.Name, "signal", signal.Name)
 			continue
 		}
-		convert, err := converterFor(signal)
+		m, err := newMapping(signal, native)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("profile '%s': %w", engineProfile.Name, err))
 			continue
 		}
-		c.mappings = append(c.mappings, mapping{signal: signal, native: native, convert: convert})
+		c.mappings = append(c.mappings, m)
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
@@ -121,15 +123,13 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 		return
 	}
 	for _, m := range c.mappings {
-		family, ok := families[m.native]
-		if !ok {
-			// Engines register some metrics lazily (e.g. after the first request), so this is expected early on.
-			c.logger.V(1).Info("Native metric not present in scrape", "signal", m.signal.Name, "native", m.native)
-			continue
-		}
-		metrics, err := m.convert(m.signal, family)
+		metrics, err := m.selectMetrics(families)
 		if err != nil {
 			c.logger.Error(err, "Failed to convert native metric", "signal", m.signal.Name, "native", m.native)
+			continue
+		}
+		if len(metrics) == 0 {
+			c.logger.V(1).Info("Mapping returned no metrics", "signal", m.signal.Name, "native", m.native)
 			continue
 		}
 		for _, metric := range metrics {
@@ -186,7 +186,7 @@ func expectType(signal *contract.Signal, family *dto.MetricFamily, accepted ...d
 		family.GetName(), got, signal.MetricTypeName, signal.Name)
 }
 
-// perSample builds one contract metric per native sample, carrying the sample's labels over unchanged.
+// perSample builds one contract metric per native sample, carrying over the sample's non-empty labels.
 func perSample(signal *contract.Signal, family *dto.MetricFamily,
 	build func(desc *prometheus.Desc, m *dto.Metric) (prometheus.Metric, error)) ([]prometheus.Metric, error) {
 	metrics := make([]prometheus.Metric, 0, len(family.GetMetric()))
@@ -202,12 +202,14 @@ func perSample(signal *contract.Signal, family *dto.MetricFamily,
 }
 
 // labelsOf returns a native sample's labels as Prometheus const labels.
-// Labels are passed through unchanged; mapping engine label names onto contract attributes
+// Empty values are equivalent to absent labels in Prometheus; mapping engine label names onto contract attributes
 // (e.g. model_name -> gen_ai.request.model) is a profile concern to be added later.
 func labelsOf(m *dto.Metric) prometheus.Labels {
 	labels := make(prometheus.Labels, len(m.GetLabel()))
 	for _, l := range m.GetLabel() {
-		labels[l.GetName()] = l.GetValue()
+		if value := l.GetValue(); value != "" {
+			labels[l.GetName()] = value
+		}
 	}
 	return labels
 }

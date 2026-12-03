@@ -19,17 +19,17 @@ consumers see the same metric names and semantics regardless of the engine behin
 ```yaml
 name: vllm
 signals:
-  # <contract signal name>: <engine's native metric name>
+  # <contract signal name>: <native metric name or selector>
   gen_ai.server.request.duration: vllm:e2e_request_latency_seconds
   gen_ai.server.request.running: vllm:num_requests_running
 ```
 
 - `name` identifies the engine.
-- `signals` maps contract signal names to the engine's native metric names, as exposed on the engine's
-  `/metrics` endpoint.
+- `signals` maps contract signal names to PromQL instant-vector selectors, e.g. `engine:requests{state="running"}`.
+  Selectors filter samples from the current scrape. Bare metric names select all samples in that family.
+  Histogram selectors preserve the native buckets, count, and sum.
 - Every key must be a signal defined in the contract; unknown fields are rejected.
-- The native metric must have the same instrument type as the contract signal (for example, a histogram for
-  `gen_ai.server.request.duration`); otherwise the metrics-exporter reports a mismatch and does not emit that signal.
+- The native instrument type must match the contract signal. The exporter logs and skips mismatches.
 - A contract signal that is left out of `signals` is one the engine does not provide; metrics-exporter skips it.
 
 ## Using a profile
