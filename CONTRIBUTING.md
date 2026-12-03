@@ -22,5 +22,5 @@ If your repo has certain guidelines for contribution, put them here ahead of the
 
 ## Contact Information
 
-- [Slack channel](https://kubernetes.slack.com/messages/sig-autoscaling)
+- [Slack channel](https://kubernetes.slack.com/messages/model-serving-signals)
 - [Mailing List](https://groups.google.com/a/kubernetes.io/g/sig-autoscaling)
