@@ -51,10 +51,7 @@ As we build `model-serving-signals` towards a GA release, we will continue to ex
 1. Standardize the model-server metrics contract:
     - Keep Extending model-server level metrics contract in coordination with the engines communities, making sure we land on similar semantics and standardized names.
     - Implement model-server conformance suite that drives load and verifies that a model server is conformant with the metrics contract.
-1. Next, we will standardize the router metrics contract, which would unblock out of the box integrations in the Kubernetes ecosystem between a conformant router and conformant model servers:
-    - Forming a new router metrics contract in coordination with our sponsoring SIGs and the different GenAI routers in the ecosystem.
-    - Add router conformance suite that drives load and verifies the router is conformant.
-1. Build off-the-shelf Kubernetes integrations on top of the contracts, for example autoscaling (HPA/VPA) driven by model-server metrics or router-to-model-server integrations.
+1. Build off-the-shelf Kubernetes integrations on top of the contract, for example autoscaling (HPA/VPA) driven by model-server metrics.
 
 ## Contributing
 
