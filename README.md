@@ -23,25 +23,18 @@ including standard names, types, units, semantics, and engine-specific metric ma
 
 The motivation, scope, and design of this project are described in the [model-serving-signals proposal doc](https://docs.google.com/document/d/1o2JCgOT5qBQ0x3NsAga5AAFr9BfGjMEPWmcP0NomHgE/edit).
 
-## Documentation
 
-The project website is built from [`site-src/`](site-src/) with MkDocs and
-published via Netlify. `site-src/` is the single source of truth for docs;
-build locally with `make build-docs` (or `make live-docs` to preview).
+## Getting Started
 
-## Extending
+See our website at https://model-serving-signals.sigs.k8s.io/ for detailed documentation on the model-server metrics contract, integrations, and how to extend the contract with a new signal or a new metric.
 
-- [Adding a new signal (metric)](site-src/extending/adding-a-signal.md)
-- [Adding a new engine](site-src/extending/adding-an-engine.md)
+## Contributing
 
-## Community, discussion, contribution, and support
+We currently utilize the [#model-serving-signals]((https://kubernetes.slack.com/messages/model-serving-signals)) slack channel for communications.
+
+Contributions are readily welcomed!
 
 Learn how to engage with the Kubernetes community on the [community page](http://kubernetes.io/community/).
-
-You can reach the maintainers of this project at:
-
-- [Slack channel](https://kubernetes.slack.com/messages/model-serving-signals)
-- [Mailing List](https://groups.google.com/a/kubernetes.io/g/sig-autoscaling)
 
 ### Code of conduct
 
