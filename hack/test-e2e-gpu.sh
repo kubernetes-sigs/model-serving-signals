@@ -39,14 +39,8 @@ case "${INFERENCE_ENGINE}" in
     MODEL="Qwen/Qwen2.5-0.5B-Instruct"
     ENGINE_METRICS_PORT=8000
     ;;
-  tokenspeed)
-    MANIFEST="${REPO_ROOT}/examples/tokenspeed"
-    DEPLOYMENT="tokenspeed"
-    MODEL="mss-qwen3"
-    ENGINE_METRICS_PORT=8001
-    ;;
   *)
-    echo "unsupported inference engine: ${INFERENCE_ENGINE} (supported: vllm, tokenspeed)" >&2
+    echo "unsupported inference engine: ${INFERENCE_ENGINE} (supported: vllm)" >&2
     exit 1
     ;;
 esac

@@ -65,7 +65,7 @@ make test-e2e-gpu
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `INFERENCE_ENGINE` | `vllm` | engine to validate: `vllm` or `tokenspeed` |
+| `INFERENCE_ENGINE` | `vllm` | engine to validate: `vllm` |
 | `E2E_GPU_NAMESPACE` | `mss-gpu-e2e-<Unix timestamp>` | namespace to create; must not exist, deleted on exit |
 | `E2E_GPU_KUBE_CONTEXT` | current context | kube context to deploy into |
 | `E2E_GPU_EXPORTER_IMAGE` | staging `:main` image | exporter image the cluster can pull |
@@ -77,4 +77,4 @@ make test-e2e-gpu
 2. Map it to the mocker's `--engine-type` in `mockerEngineTypes` in
    `utils.go`.
 3. Add it to `defaultEngines` in `e2e_test.go`.
-4. For a real GPU example, add it under `examples/<engine>/` and a case to `hack/test-e2e-gpu.sh`.
+4. For a real GPU example, add it under `examples/<engine>/` and a case to `hack/test-e2e-gpu.sh` after verifying it on a real cluster.

@@ -1,6 +1,6 @@
 # TokenSpeed on Kubernetes
 
-Runs the official `lightseekorg/tokenspeed:nightly-c47e7a` image, pinned by digest,
+Runs the official `lightseekorg/tokenspeed:nightly-621b53` image, pinned by digest,
 with Qwen3-0.6B on one NVIDIA GPU (linux/amd64) and a metrics exporter sidecar.
 
 From the repository root, in your target namespace:
