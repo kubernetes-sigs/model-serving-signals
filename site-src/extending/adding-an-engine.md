@@ -24,13 +24,13 @@ name: sglang
 signals:
   gen_ai.server.request.duration: sglang:e2e_request_latency_seconds
   gen_ai.server.time_to_first_token: sglang:time_to_first_token_seconds
-  gen_ai.server.request.queued: sglang:num_queue_reqs{priority=""}
+  gen_ai.server.request.queued: sglang:num_queue_reqs{priority!~"-?[0-9]+|None"}
 ```
 
 Use a native metric name or a selector such as `engine:requests{state="queued"}` to export matching
 samples of the same instrument type as the signal from the current scrape.
-A selector also keeps a total apart from its breakdown: SGLang reports the queue total under `priority=""` and
-each priority level under its own value, so the unfiltered name would count every request twice.
+A selector also keeps a total apart from its breakdown: SGLang reports each priority level under its own integer value
+beside the total, so the unfiltered name would count every request twice.
 See [Adding a new signal](adding-a-signal.md#2-map-the-signal-in-the-engine-profiles).
 
 The profile loader checks these fields:

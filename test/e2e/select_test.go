@@ -34,6 +34,7 @@ func TestSelectNative(t *testing.T) {
 sglang:num_running_reqs{model_name="test",priority=""} 4
 sglang:num_running_reqs{model_name="test",priority="0"} 1
 sglang:num_running_reqs{model_name="test",priority="1"} 3
+sglang:num_running_reqs{model_name="test",priority="None"} 2
 # TYPE sglang:num_queue_reqs gauge
 sglang:num_queue_reqs{model_name="test"} 2
 `))
@@ -46,8 +47,8 @@ sglang:num_queue_reqs{model_name="test"} 2
 		total   float64
 		keys    []string
 	}{
-		{mapping: `sglang:num_running_reqs{priority=""}`, total: 4, keys: []string{totalKey}},
-		{mapping: `sglang:num_queue_reqs{priority=""}`, total: 2, keys: []string{totalKey}},
+		{mapping: `sglang:num_running_reqs{priority!~"-?[0-9]+|None"}`, total: 4, keys: []string{totalKey}},
+		{mapping: `sglang:num_queue_reqs{priority!~"-?[0-9]+|None"}`, total: 2, keys: []string{totalKey}},
 		{mapping: `sglang:num_running_reqs{priority="1"}`, total: 3, keys: []string{"model_name=test,priority=1"}},
 		{mapping: "sglang:num_queue_reqs", total: 2, keys: []string{totalKey}},
 	}
