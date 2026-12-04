@@ -35,10 +35,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -82,6 +84,50 @@ func TestExporterMatchesEngine(t *testing.T) {
 			checkExporter(t, prof, ep, mockerModel)
 		})
 	}
+}
+
+func TestRealEngine(t *testing.T) {
+	engine := os.Getenv("E2E_REAL_ENGINE")
+	if engine == "" {
+		t.Skip("E2E_REAL_ENGINE is unset; run `make test-e2e-gpu`")
+	}
+	pod := os.Getenv("E2E_REAL_POD")
+	if pod == "" {
+		t.Fatal("E2E_REAL_POD is unset; the harness must pass the deployed pod name")
+	}
+	model := os.Getenv("E2E_REAL_MODEL")
+	if model == "" {
+		t.Fatal("E2E_REAL_MODEL is unset; the harness must pass the served model name")
+	}
+
+	c := newCluster(t) // skips unless E2E_KUBE_CONTEXT is set
+	prof, err := profile.New(filepath.Join(profilesDir, engine+".yaml"))
+	if err != nil {
+		t.Fatalf("load profile for %q: %v", engine, err)
+	}
+	ep := c.endpointsWithPorts(t, pod, endpointPorts{
+		inference:     envPort(t, "E2E_REAL_INFERENCE_PORT", 8000),
+		engineMetrics: envPort(t, "E2E_REAL_ENGINE_METRICS_PORT", 8000),
+		exporter:      envPort(t, "E2E_REAL_EXPORTER_PORT", 9464),
+	})
+
+	waitServable(t, ep, model)
+	waitForInference(t, ep, model, 5*time.Minute)
+	checkExporter(t, prof, ep, model)
+}
+
+// envPort reads a TCP port from the environment, falling back to the default.
+func envPort(t *testing.T, name string, fallback int32) int32 {
+	t.Helper()
+	value := os.Getenv(name)
+	if value == "" {
+		return fallback
+	}
+	port, err := strconv.Atoi(value)
+	if err != nil || port < 1 || port > 65535 {
+		t.Fatalf("invalid %s %q: must be a TCP port", name, value)
+	}
+	return int32(port)
 }
 
 // checkExporter proves the full scrape -> map -> emit path: for every signal
@@ -195,6 +241,111 @@ func infer(ctx context.Context, client *http.Client, completionsURL, model strin
 		return fmt.Errorf("unexpected status %s from %s", resp.Status, completionsURL)
 	}
 	return nil
+}
+
+const (
+	inferenceAttemptTimeout = 30 * time.Second
+	inferenceRetryInterval  = time.Second
+	inferenceResponseLimit  = 1 << 20
+)
+
+func waitForInference(t *testing.T, ep endpoints, model string, timeout time.Duration) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), timeout)
+	defer cancel()
+
+	var lastDetail string
+	for {
+		attemptCtx, cancelAttempt := context.WithTimeout(ctx, inferenceAttemptTimeout)
+		ready, detail, err := inferenceReadyAttempt(attemptCtx, ep, model)
+		cancelAttempt()
+
+		if err != nil {
+			t.Fatalf("inference readiness probe failed: %v", err)
+		}
+		if ready {
+			return
+		}
+		lastDetail = detail
+
+		timer := time.NewTimer(inferenceRetryInterval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			t.Fatalf(
+				"model %q did not complete inference within %s; last attempt: %s",
+				model,
+				timeout,
+				lastDetail,
+			)
+		case <-timer.C:
+		}
+	}
+}
+
+func inferenceReadyAttempt(
+	ctx context.Context,
+	ep endpoints,
+	model string,
+) (ready bool, retryDetail string, err error) {
+	requestBody, err := json.Marshal(map[string]any{
+		"model":      model,
+		"prompt":     "readiness probe",
+		"max_tokens": 1,
+	})
+	if err != nil {
+		return false, "", fmt.Errorf("marshal inference probe: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		ep.inferenceURL("/v1/completions"),
+		bytes.NewReader(requestBody),
+	)
+	if err != nil {
+		return false, "", fmt.Errorf("create inference probe: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := ep.client.Do(req)
+	if err != nil {
+		// During startup, the endpoint may not yet accept connections.
+		return false, err.Error(), nil
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	responseBody, err := io.ReadAll(io.LimitReader(resp.Body, inferenceResponseLimit))
+	if err != nil {
+		return false, err.Error(), nil
+	}
+
+	detail := strings.TrimSpace(string(responseBody))
+	if len(detail) > 512 {
+		detail = detail[:512]
+	}
+
+	if resp.StatusCode >= http.StatusInternalServerError {
+		return false, fmt.Sprintf("HTTP %s: %s", resp.Status, detail), nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return false, "", fmt.Errorf("inference probe returned HTTP %s: %s", resp.Status, detail)
+	}
+
+	var result struct {
+		Choices []struct {
+			FinishReason *string `json:"finish_reason"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(responseBody, &result); err != nil {
+		return false, "", fmt.Errorf("decode inference response: %w", err)
+	}
+	if len(result.Choices) == 0 || result.Choices[0].FinishReason == nil {
+		return false, "", fmt.Errorf("HTTP 200 response had no completed choice: %s", detail)
+	}
+
+	return true, "", nil
 }
 
 // compareFamilies asserts the emitted contract family carries exactly the
