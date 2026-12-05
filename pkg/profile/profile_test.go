@@ -21,7 +21,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"sigs.k8s.io/model-serving-signals/pkg/contract"
@@ -83,7 +82,7 @@ signals:
 			expectedErr: "not a contract signal",
 		},
 		{
-			name: "Empty native metric",
+			name: "Empty PromQL",
 			yaml: `
 name: test
 signals:
@@ -92,7 +91,7 @@ signals:
 			expectedErr: "is empty",
 		},
 		{
-			name: "Unknown field",
+			name: "Invalid fields",
 			yaml: `
 name: test
 extra: 1
@@ -110,21 +109,20 @@ signals:
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			path := test.path
-			if path == "" {
-				path = filepath.Join(t.TempDir(), "profile.yaml")
-				require.NoError(t, os.WriteFile(path, []byte(test.yaml), 0o600))
+			if test.path == "" { // if no test path set, create it in temp dir
+				test.path = filepath.Join(t.TempDir(), "profile.yaml")
+				require.NoError(t, os.WriteFile(test.path, []byte(test.yaml), 0o600))
 			}
 
-			profile, err := New(path)
+			profile, err := New(test.path)
 
 			if test.expectedErr != "" {
-				assert.ErrorContains(t, err, test.expectedErr)
-				assert.Nil(t, profile)
+				require.ErrorContains(t, err, test.expectedErr)
+				require.Nil(t, profile)
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, test.expectedProfile, profile)
+			require.Equal(t, test.expectedProfile, profile)
 		})
 	}
 }
@@ -138,22 +136,19 @@ func TestMetric(t *testing.T) {
 	}
 
 	tests := []struct {
-		name             string
-		signal           string
-		expectedMetric   string
-		expectedProvided bool
+		name           string
+		signal         string
+		expectedPromQL string
 	}{
 		{
-			name:             "Signal provided by the engine",
-			signal:           requestDurationSignal,
-			expectedMetric:   requestDurationMetric,
-			expectedProvided: true,
+			name:           "Signal provided by the engine",
+			signal:         requestDurationSignal,
+			expectedPromQL: requestDurationMetric,
 		},
 		{
-			name:             "Signal not provided by the engine",
-			signal:           "gen_ai.server.request.queued", // absent from the profile
-			expectedMetric:   "",
-			expectedProvided: false,
+			name:           "Signal not provided by the engine",
+			signal:         "gen_ai.server.request.queued", // absent from the profile
+			expectedPromQL: "",
 		},
 	}
 
@@ -162,10 +157,10 @@ func TestMetric(t *testing.T) {
 			signal, ok := contract.Signals[test.signal]
 			require.True(t, ok, "contract signal %s is not registered", test.signal)
 
-			metric, provided := profile.Metric(signal)
+			promQL, ok := profile.PromQL(signal)
 
-			assert.Equal(t, test.expectedProvided, provided)
-			assert.Equal(t, test.expectedMetric, metric)
+			require.Equal(t, promQL != "", ok)
+			require.Equal(t, test.expectedPromQL, promQL)
 		})
 	}
 }

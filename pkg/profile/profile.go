@@ -31,26 +31,26 @@ import (
 type Profile struct {
 	// Name identifies the engine, e.g. "vllm".
 	Name string `json:"name"`
-	// Signals maps contract signal names to PromQL instant-vector selectors.
+	// Signals maps contract signals to PromQL instant-vector selectors.
 	// Histogram signals select native histogram families to preserve their buckets.
 	Signals map[string]string `json:"signals"`
 }
 
-// Metric returns the PromQL mapping for a contract signal, and whether the engine provides it.
-func (p *Profile) Metric(signal *contract.Signal) (string, bool) {
-	m, ok := p.Signals[signal.Name]
-	return m, ok
+// PromQL returns the PromQL mapping for a contract signal, and whether the engine provides it.
+func (p *Profile) PromQL(signal *contract.Signal) (string, bool) {
+	promQL, ok := p.Signals[signal.Name]
+	return promQL, ok
 }
 
-// New creates a new Profile from the yaml in the given path.
-func New(path string) (*Profile, error) {
-	data, err := os.ReadFile(path)
+// New creates a new Profile from the yaml file in the given filepath.
+func New(filepath string) (*Profile, error) {
+	bytes, err := os.ReadFile(filepath)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read profile from path '%s': %w", path, err)
+		return nil, fmt.Errorf("failed to read profile from path '%s': %w", filepath, err)
 	}
 	profile := &Profile{}
-	if err := yaml.UnmarshalStrict(data, profile); err != nil {
-		return nil, fmt.Errorf("invalid profile yaml '%s': %w", path, err)
+	if err := yaml.UnmarshalStrict(bytes, profile); err != nil {
+		return nil, fmt.Errorf("invalid profile yaml '%s': %w", filepath, err)
 	}
 	if err := validate(profile); err != nil {
 		return nil, fmt.Errorf("invalid profile: %w", err)
@@ -68,12 +68,12 @@ func validate(profile *Profile) error {
 	if len(profile.Signals) == 0 {
 		errs = append(errs, errors.New("signals map must contain at least one signal"))
 	}
-	for signal, metric := range profile.Signals {
+	for signal, promQL := range profile.Signals {
 		if !contract.IsSignal(signal) {
 			errs = append(errs, fmt.Errorf("'%s' is not a contract signal", signal))
 		}
-		if metric == "" {
-			errs = append(errs, fmt.Errorf("native metric for signal '%s' is empty", signal))
+		if promQL == "" {
+			errs = append(errs, fmt.Errorf("the value for signal '%s' is empty", signal))
 		}
 	}
 	return errors.Join(errs...)
