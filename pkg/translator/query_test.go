@@ -120,7 +120,7 @@ func TestCollectLogsEmptyMapping(t *testing.T) {
 	c, err := New(context.Background(), fakeScraper{exposition: queryExposition}, prof, testScrapeTimeout, WithLogger(logger))
 	require.NoError(t, err)
 	require.NoError(t, testutil.CollectAndCompare(c, strings.NewReader("")))
-	require.Contains(t, logs.String(), "Mapping returned no metrics")
+	require.Contains(t, logs.String(), "mapping returned no metrics")
 	require.Contains(t, logs.String(), queryRunningSignal)
 	require.Contains(t, logs.String(), "native")
 }
