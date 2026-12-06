@@ -4,7 +4,7 @@
 
 # model-serving-signals
 
-model-serving-signals subproject standardizes the signals of the different model serving layers, with the goal of treating inference workloads as first class citizens in Kubernetes ecosystem. 
+model-serving-signals is an official Kubernetes subproject that standardizes the signals of the different model serving layers, with the goal of representing inference workloads as first class citizens in Kubernetes ecosystem.
 
 This project is sponsored by:
 
