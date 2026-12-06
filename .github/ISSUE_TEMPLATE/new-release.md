@@ -44,6 +44,7 @@ This issue tracks a model-serving-signals release using the procedure in
 - [ ] CI is green for the release commit.
 - [ ] `make test` passes.
 - [ ] `make test-e2e` passes.
+- [ ] `INFERENCE_ENGINE=<engine> make test-e2e-gpu` passes on a real GPU cluster for every profile listed in [`catalog/README.md`](../../catalog/README.md).
 - [ ] `make build-docs-netlify` passes.
 - [ ] Documentation, catalog profiles, and examples are up to date.
 
