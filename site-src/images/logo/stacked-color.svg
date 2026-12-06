@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 330" role="img" aria-label="model-serving-signals">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 300" role="img" aria-label="model-serving-signals">
 <title>model-serving-signals</title>
-<g transform="translate(120 0)">
+<g transform="translate(160 0)">
   <polygon points="100,16 165.67,47.63 181.89,118.69 136.45,175.68 63.55,175.68 18.11,118.69 34.33,47.63" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="18" stroke-linejoin="round"/>
   <polygon points="100,16 165.67,47.63 181.89,118.69 136.45,175.68 63.55,175.68 18.11,118.69 34.33,47.63" fill="#326CE5" stroke="#326CE5" stroke-width="8" stroke-linejoin="round"/>
   <rect x="60" y="60" width="80" height="80" rx="12" fill="#FFFFFF" fill-opacity=".15"/>
@@ -14,7 +14,6 @@
     <rect x="112" y="82" width="12" height="42" rx="3"/>
   </g>
 </g><g font-family="Poppins, Ubuntu, 'Helvetica Neue', Arial, sans-serif" font-size="46" fill="#326CE5" text-anchor="middle">
-  <text x="220" y="258" font-weight="500">model serving</text>
-  <text x="220" y="314" font-weight="700">signals</text>
+  <text x="260" y="270"><tspan font-weight="500">model serving </tspan><tspan font-weight="700">signals</tspan></text>
 </g>
 </svg>
