@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="model-serving-signals">
+<title>model-serving-signals</title>
+<g transform="translate(0 0)">
+  <polygon points="100,16 165.67,47.63 181.89,118.69 136.45,175.68 63.55,175.68 18.11,118.69 34.33,47.63" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="18" stroke-linejoin="round"/>
+  <polygon points="100,16 165.67,47.63 181.89,118.69 136.45,175.68 63.55,175.68 18.11,118.69 34.33,47.63" fill="#326CE5" stroke="#326CE5" stroke-width="8" stroke-linejoin="round"/>
+  <rect x="60" y="60" width="80" height="80" rx="12" fill="#FFFFFF" fill-opacity=".15"/>
+  <g fill="none" stroke="#FFFFFF" stroke-linecap="round">
+    <rect x="60" y="60" width="80" height="80" rx="12" stroke-width="8"/>
+    <path stroke-width="7" d="M80 44v12M100 44v12M120 44v12M80 144v12M100 144v12M120 144v12M44 80h12M44 100h12M44 120h12M144 80h12M144 100h12M144 120h12"/>
+  </g>
+  <g fill="#FFFFFF">
+    <rect x="76" y="108" width="12" height="16" rx="3"/>
+    <rect x="94" y="96" width="12" height="28" rx="3"/>
+    <rect x="112" y="82" width="12" height="42" rx="3"/>
+  </g>
+</g>
+</svg>
