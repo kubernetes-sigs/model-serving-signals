@@ -57,15 +57,15 @@ func (s *Server) Start(ctx context.Context) error {
 
 	go func() {
 		<-ctx.Done()
-		logger.Info("Shutting down metrics exporter")
+		logger.Info("shutting down metrics exporter")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 		if err := server.Shutdown(shutdownCtx); err != nil {
-			logger.Error(err, "Failed to shut down metrics exporter gracefully")
+			logger.Error(err, "failed to shut down metrics exporter gracefully")
 		}
 	}()
 
-	logger.Info("Serving metrics", "port", s.MetricsPort)
+	logger.Info("serving metrics", "port", s.MetricsPort)
 	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("metrics server failed: %w", err)
 	}

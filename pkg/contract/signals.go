@@ -94,22 +94,14 @@ func typeName(t otlptranslator.MetricType) string {
 	switch t {
 	case otlptranslator.MetricTypeHistogram:
 		return "histogram"
-	case otlptranslator.MetricTypeExponentialHistogram:
-		return "exponential_histogram"
 	case otlptranslator.MetricTypeGauge:
 		return "gauge"
-	case otlptranslator.MetricTypeMonotonicCounter:
-		return "counter"
-	case otlptranslator.MetricTypeNonMonotonicCounter:
-		return "non_monotonic_counter"
-	case otlptranslator.MetricTypeSummary:
-		return "summary"
 	default:
 		return "unknown"
 	}
 }
 
-// IsSignal reports whether name is a contract signal.
+// IsSignal reports whether the given name is a contract signal.
 func IsSignal(name string) bool {
 	_, ok := Signals[name]
 	return ok

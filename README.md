@@ -42,7 +42,7 @@ Our full roadmap is defined in the [Roadmap](#roadmap) section.
 
 ## Getting Started
 
-See our website at https://model-serving-signals.sigs.k8s.io/ for detailed documentation on the model-server metrics contract, integrations, and how to extend the contract with a new signal or a new metric.
+See our website at https://model-serving-signals.sigs.k8s.io for detailed documentation on the model-server metrics contract, integrations, and how to extend the contract with a new signal or a new metric.
 
 ## Roadmap
 

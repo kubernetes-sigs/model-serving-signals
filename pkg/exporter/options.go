@@ -26,34 +26,32 @@ import (
 )
 
 const (
-	DefaultExporterMetricsPort = 9464        // arbitrary port
-	DefaultEngineHost          = "localhost" // the exporter runs as a sidecar of the engine
-	DefaultEngineMetricsPort   = 8000
-	DefaultEngineMetricsPath   = "/metrics"
-	DefaultScrapeTimeout       = 5 * time.Second
+	defaultExporterMetricsPort = 9464        // arbitrary port
+	defaultEngineHost          = "localhost" // the exporter runs as a sidecar of the engine
+	defaultEngineMetricsPort   = 8000
+	defaultEngineMetricsPath   = "/metrics"
+	defaultScrapeTimeout       = 5 * time.Second
 )
 
 // NewOptions returns a new Options struct initialized with the default values.
 func NewOptions() *Options {
 	return &Options{
-		ExporterMetricsPort: DefaultExporterMetricsPort,
-		EngineHost:          DefaultEngineHost,
-		EngineMetricsPort:   DefaultEngineMetricsPort,
-		EngineMetricsPath:   DefaultEngineMetricsPath,
-		ScrapeTimeout:       DefaultScrapeTimeout,
+		ExporterMetricsPort: defaultExporterMetricsPort,
+		EngineHost:          defaultEngineHost,
+		EngineMetricsPort:   defaultEngineMetricsPort,
+		EngineMetricsPath:   defaultEngineMetricsPath,
+		ScrapeTimeout:       defaultScrapeTimeout,
 	}
 }
 
 // Options contains configuration values necessary to create and run the metrics exporter.
 type Options struct {
-	ExporterMetricsPort int // Port on which the exporter serves the contract metrics endpoint.
-
-	ProfilePath string // Path to the engine profile file.
-
-	EngineHost        string        // Host the engine's metrics endpoint listens on.
-	EngineMetricsPort int           // Port the engine's metrics endpoint listens on.
-	EngineMetricsPath string        // HTTP path of the engine's metrics endpoint.
-	ScrapeTimeout     time.Duration // Upper bound for a single scrape of the engine.
+	ExporterMetricsPort int           // Port on which the exporter serves the contract metrics endpoint.
+	ProfilePath         string        // Path to the engine profile file.
+	EngineHost          string        // Host the engine's metrics endpoint listens on.
+	EngineMetricsPort   int           // Port the engine's metrics endpoint listens on.
+	EngineMetricsPath   string        // HTTP path of the engine's metrics endpoint.
+	ScrapeTimeout       time.Duration // Upper bound for a single scrape of the engine.
 }
 
 func (opts *Options) AddFlags(fs *pflag.FlagSet) {
@@ -76,19 +74,19 @@ func (opts *Options) Complete() error {
 
 func (opts *Options) Validate() error {
 	if opts.ExporterMetricsPort < 1 || opts.ExporterMetricsPort > 65535 {
-		return fmt.Errorf("invalid --exporter-metrics-port %d: must be in range 1-65535", opts.ExporterMetricsPort)
+		return fmt.Errorf("invalid --exporter-metrics-port '%d': must be in range 1-65535", opts.ExporterMetricsPort)
 	}
 	if opts.EngineMetricsPort < 1 || opts.EngineMetricsPort > 65535 {
-		return fmt.Errorf("invalid --engine-metrics-port %d: must be in range 1-65535", opts.EngineMetricsPort)
+		return fmt.Errorf("invalid --engine-metrics-port '%d': must be in range 1-65535", opts.EngineMetricsPort)
 	}
 	if opts.EngineHost == "" {
 		return errors.New("--engine-host must not be empty")
 	}
 	if !strings.HasPrefix(opts.EngineMetricsPath, "/") {
-		return fmt.Errorf("invalid --engine-metrics-path %q: must start with '/'", opts.EngineMetricsPath)
+		return fmt.Errorf("invalid --engine-metrics-path '%s': must start with '/'", opts.EngineMetricsPath)
 	}
 	if opts.ScrapeTimeout <= 0 {
-		return fmt.Errorf("invalid --scrape-timeout %s: must be positive", opts.ScrapeTimeout)
+		return fmt.Errorf("invalid --scrape-timeout '%s': must be positive", opts.ScrapeTimeout)
 	}
 	if opts.ProfilePath == "" {
 		return errors.New("--profile is required")

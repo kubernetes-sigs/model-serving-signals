@@ -90,12 +90,12 @@ func New(ctx context.Context, scraper Scraper, engineProfile *profile.Profile, t
 	}
 	var errs []error
 	for _, signal := range contract.Signals {
-		native, ok := engineProfile.Metric(signal)
+		promQL, ok := engineProfile.PromQL(signal)
 		if !ok {
-			c.logger.V(1).Info("Engine does not provide contract signal", "engine", engineProfile.Name, "signal", signal.Name)
+			c.logger.V(1).Info("profile does not provide contract signal", "profile", engineProfile.Name, "signal", signal)
 			continue
 		}
-		m, err := newMapping(signal, native)
+		m, err := newMapping(signal, promQL)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("profile '%s': %w", engineProfile.Name, err))
 			continue
@@ -119,17 +119,17 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 
 	families, err := c.scraper.Scrape(ctx)
 	if err != nil {
-		c.logger.Error(err, "Failed to scrape engine metrics")
+		c.logger.Error(err, "failed to scrape engine metrics")
 		return
 	}
 	for _, m := range c.mappings {
 		metrics, err := m.selectMetrics(families)
 		if err != nil {
-			c.logger.Error(err, "Failed to convert native metric", "signal", m.signal.Name, "native", m.native)
+			c.logger.Error(err, "failed to convert native metric", "signal", m.signal.Name, "native", m.native)
 			continue
 		}
 		if len(metrics) == 0 {
-			c.logger.V(1).Info("Mapping returned no metrics", "signal", m.signal.Name, "native", m.native)
+			c.logger.V(1).Info("mapping returned no metrics", "signal", m.signal.Name, "native", m.native)
 			continue
 		}
 		for _, metric := range metrics {
@@ -147,7 +147,7 @@ func convertHistogram(signal *contract.Signal, family *dto.MetricFamily) ([]prom
 	return perSample(signal, family, func(desc *prometheus.Desc, m *dto.Metric) (prometheus.Metric, error) {
 		h := m.GetHistogram()
 		if h == nil {
-			return nil, fmt.Errorf("native metric %q has a sample without histogram data", family.GetName())
+			return nil, fmt.Errorf("native metric '%s' has a sample without histogram data", family.GetName())
 		}
 		buckets := make(map[float64]uint64, len(h.GetBucket()))
 		for _, b := range h.GetBucket() {
