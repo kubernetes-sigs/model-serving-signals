@@ -23,6 +23,6 @@ Each signal's description starts with its stability level, e.g. `[ALPHA] Number 
 
 TensorRT-LLM emits `trtllm_kv_cache_utilization` only when `enable_iter_perf_stats: true` is set in the `trtllm-serve --config` file (default false). Without it the exporter has no native metric to translate and the signal is missing.
 
-SGLang's request gauges exclude the per-priority breakdown that SGLang adds when `--enable-priority-scheduling` is set, which it writes under an integer `priority` or `None`.
+SGLang's request gauges exclude the per-priority breakdown that SGLang adds when [`--enable-priority-scheduling`](https://docs.sglang.io/docs/advanced_features/server_arguments#memory-and-scheduling) is set, which it writes under an integer `priority` or `None`.
 The total keeps an empty `priority`, or the value that a `priority` key in `--extra-metric-labels` sets.
 A key set to an integer or `None` makes the total look like a breakdown, so the profile exports neither gauge.
