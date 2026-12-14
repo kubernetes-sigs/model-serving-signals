@@ -69,10 +69,6 @@ const (
 const (
 	podName = "mss-e2e"
 
-	inferencePort     = 8000
-	engineMetricsPort = 8081
-	exporterPort      = 9464
-
 	// mockerModel is the model the mocker serves; only its tokenizer is downloaded.
 	mockerModel = "Qwen/Qwen3-0.6B"
 
