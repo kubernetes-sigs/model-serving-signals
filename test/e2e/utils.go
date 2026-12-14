@@ -33,11 +33,11 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
+	"sigs.k8s.io/yaml"
 
 	"sigs.k8s.io/model-serving-signals/pkg/translator"
 )
@@ -76,10 +76,8 @@ const (
 	// mockerModel is the model the mocker serves; only its tokenizer is downloaded.
 	mockerModel = "Qwen/Qwen3-0.6B"
 
-	// The frontend and mocker find each other through file-based discovery on
-	// this shared volume, so no Dynamo operator, etcd or NATS is needed.
-	discoveryVolume = "dynamo-kv"
-	discoveryPath   = "/dynamo-kv"
+	// mockerManifest is the shared Pod manifest used by both the quickstart and e2e tests.
+	mockerManifest = "../../examples/mocker/pod.yaml"
 )
 
 // mockerEngineTypes maps a catalog profile name to the mocker's --engine-type.
@@ -89,100 +87,53 @@ var mockerEngineTypes = map[string]string{
 	"trt-llm": "trtllm",
 }
 
-// mockerPod returns the e2e workload for one engine: a CPU-only Dynamo
-// frontend and mocker plus the exporter, all in one pod. The mocker emits the
-// engine-native metrics selected by --engine-type; the exporter scrapes them
-// over localhost and re-emits the mapped contract metrics.
+// mockerPod loads the shared mocker Pod manifest and applies the per-engine and
+// CI image overrides needed for the e2e suite.
 func mockerPod(t *testing.T, engine string) *corev1.Pod {
 	t.Helper()
 	engineType, ok := mockerEngineTypes[engine]
 	if !ok {
 		t.Fatalf("no mocker engine type for profile %q", engine)
 	}
-	dynamoImage := envOr("E2E_DYNAMO_IMAGE", defaultDynamoImage)
-	discovery := corev1.EnvVar{Name: "DYN_FILE_KV", Value: discoveryPath}
-	mounts := []corev1.VolumeMount{{Name: discoveryVolume, MountPath: discoveryPath}}
-
-	return &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:   podName,
-			Labels: map[string]string{"app": podName},
-		},
-		Spec: corev1.PodSpec{
-			RestartPolicy: corev1.RestartPolicyNever,
-			Volumes: []corev1.Volume{{
-				Name:         discoveryVolume,
-				VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}},
-			}},
-			Containers: []corev1.Container{
-				{
-					// OpenAI-compatible frontend that routes inference to the mocker.
-					Name:  "frontend",
-					Image: dynamoImage,
-					Command: []string{
-						"python3", "-m", "dynamo.frontend",
-						"--http-port=8000",
-						"--discovery-backend=file",
-					},
-					Env:          []corev1.EnvVar{discovery},
-					VolumeMounts: mounts,
-					Ports:        []corev1.ContainerPort{{Name: "inference", ContainerPort: inferencePort}},
-					ReadinessProbe: &corev1.Probe{
-						ProbeHandler: corev1.ProbeHandler{
-							HTTPGet: &corev1.HTTPGetAction{Path: "/health", Port: intstr.FromInt32(inferencePort)},
-						},
-						InitialDelaySeconds: 5,
-						PeriodSeconds:       2,
-					},
-				},
-				{
-					// CPU-only simulated engine: fakes inference and emits
-					// engine-native metrics from its system server.
-					Name:  "engine",
-					Image: dynamoImage,
-					Command: []string{
-						"python3", "-m", "dynamo.mocker",
-						"--model-path=" + mockerModel,
-						"--engine-type=" + engineType,
-						"--discovery-backend=file",
-						// Slow simulated prefill and decode so a request stays in-flight
-						// long enough for the test to observe a non-zero running gauge.
-						"--speedup-ratio=0.1",
-					},
-					Env:          []corev1.EnvVar{discovery, {Name: "DYN_SYSTEM_PORT", Value: "8081"}},
-					VolumeMounts: mounts,
-					Ports:        []corev1.ContainerPort{{Name: "engine-metrics", ContainerPort: engineMetricsPort}},
-					ReadinessProbe: &corev1.Probe{
-						ProbeHandler: corev1.ProbeHandler{
-							HTTPGet: &corev1.HTTPGetAction{Path: metricsPath, Port: intstr.FromInt32(engineMetricsPort)},
-						},
-						InitialDelaySeconds: 5,
-						PeriodSeconds:       2,
-					},
-				},
-				{
-					// Built by `make image-load` and loaded into the kind cluster.
-					Name:            "exporter",
-					Image:           envOr("E2E_EXPORTER_IMAGE", defaultExporterImage),
-					ImagePullPolicy: corev1.PullNever,
-					Args: []string{
-						"--profile=/catalog/profiles/" + engine + ".yaml",
-						"--engine-host=localhost",
-						"--engine-metrics-port=8081",
-						"--exporter-metrics-port=9464",
-					},
-					Ports: []corev1.ContainerPort{{Name: "contract", ContainerPort: exporterPort}},
-					ReadinessProbe: &corev1.Probe{
-						ProbeHandler: corev1.ProbeHandler{
-							HTTPGet: &corev1.HTTPGetAction{Path: metricsPath, Port: intstr.FromInt32(exporterPort)},
-						},
-						InitialDelaySeconds: 2,
-						PeriodSeconds:       2,
-					},
-				},
-			},
-		},
+	raw, err := os.ReadFile(mockerManifest)
+	if err != nil {
+		t.Fatalf("read mocker manifest %s: %v", mockerManifest, err)
 	}
+	var pod corev1.Pod
+	if err := yaml.Unmarshal(raw, &pod); err != nil {
+		t.Fatalf("unmarshal mocker manifest %s: %v", mockerManifest, err)
+	}
+
+	pod.Name = podName
+	pod.Labels = map[string]string{"app": podName}
+	pod.Spec.RestartPolicy = corev1.RestartPolicyNever
+
+	dynamoImage := envOr("E2E_DYNAMO_IMAGE", defaultDynamoImage)
+	exporterImage := envOr("E2E_EXPORTER_IMAGE", defaultExporterImage)
+
+	for i := range pod.Spec.Containers {
+		c := &pod.Spec.Containers[i]
+		switch c.Name {
+		case "frontend":
+			c.Image = dynamoImage
+		case "engine":
+			c.Image = dynamoImage
+			for j, arg := range c.Command {
+				if strings.HasPrefix(arg, "--engine-type=") {
+					c.Command[j] = "--engine-type=" + engineType
+				}
+			}
+		case "metrics-exporter":
+			c.Image = exporterImage
+			c.ImagePullPolicy = corev1.PullNever
+			for j, arg := range c.Args {
+				if strings.HasPrefix(arg, "--profile=") {
+					c.Args[j] = "--profile=/catalog/profiles/" + engine + ".yaml"
+				}
+			}
+		}
+	}
+	return &pod
 }
 
 func envOr(name, fallback string) string {

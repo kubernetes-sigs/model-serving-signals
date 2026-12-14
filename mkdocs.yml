@@ -44,7 +44,7 @@ nav:
   - Overview:
     - Introduction: index.md
   - Guides:
-    - Quickstart: guides/index.md
+    - Quickstart: guides/quickstart.md
   - Integrations:
     - Grafana Dashboard: integrations/grafana.md
   - Extending:
