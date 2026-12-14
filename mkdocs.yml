@@ -43,6 +43,8 @@ markdown_extensions:
 nav:
   - Overview:
     - Introduction: index.md
+  - Guides:
+    - Quickstart: guides/index.md
   - Integrations:
     - Grafana Dashboard: integrations/grafana.md
   - Extending:
