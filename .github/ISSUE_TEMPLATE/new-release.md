@@ -35,7 +35,7 @@ This issue tracks a model-serving-signals release using the procedure in
 
 ### Planning and approvals
 
-- [ ] The version follows the SemVer and `release-MAJOR.MINOR` convention in [`RELEASE.md`](../../RELEASE.md).
+- [ ] The version follows the SemVer and `release-MAJOR.MINOR` convention in [`RELEASE.md`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/RELEASE.md).
 - [ ] The release manager has the required repository, GitHub, and registry permissions.
 - [ ] The release scope and release notes have been reviewed by the OWNERS.
 
@@ -44,7 +44,7 @@ This issue tracks a model-serving-signals release using the procedure in
 - [ ] CI is green for the release commit.
 - [ ] `make test` passes.
 - [ ] `make test-e2e` passes.
-- [ ] `INFERENCE_ENGINE=<engine> make test-e2e-gpu` passes on a real GPU cluster for every profile listed in [`catalog/README.md`](../../catalog/README.md).
+- [ ] `INFERENCE_ENGINE=<engine> make test-e2e-gpu` passes on a real GPU cluster for every profile listed in [`catalog/README.md`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/catalog/README.md).
 - [ ] `make build-docs-netlify` passes.
 - [ ] Documentation, catalog profiles, and examples are up to date.
 
