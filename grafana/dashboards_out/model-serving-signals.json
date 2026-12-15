@@ -350,16 +350,16 @@
             "type": "prometheus",
             "uid": "$datasource"
           },
-          "expr": "histogram_quantile(0.5, sum by (namespace, job, gen_ai_server_request_phase, le) (rate(gen_ai_server_request_phase_duration_seconds_bucket{namespace=~\"$namespace\", job=~\"$job\", pod=~\"$pod\"}[$__rate_interval])))",
-          "legendFormat": "{{namespace}}/{{job}} {{gen_ai_server_request_phase}} p50"
+          "expr": "histogram_quantile(0.5, sum by (namespace, job, gen_ai_inference_phase, le) (rate(gen_ai_server_request_phase_duration_seconds_bucket{namespace=~\"$namespace\", job=~\"$job\", pod=~\"$pod\"}[$__rate_interval])))",
+          "legendFormat": "{{namespace}}/{{job}} {{gen_ai_inference_phase}} p50"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "$datasource"
           },
-          "expr": "histogram_quantile(0.99, sum by (namespace, job, gen_ai_server_request_phase, le) (rate(gen_ai_server_request_phase_duration_seconds_bucket{namespace=~\"$namespace\", job=~\"$job\", pod=~\"$pod\"}[$__rate_interval])))",
-          "legendFormat": "{{namespace}}/{{job}} {{gen_ai_server_request_phase}} p99"
+          "expr": "histogram_quantile(0.99, sum by (namespace, job, gen_ai_inference_phase, le) (rate(gen_ai_server_request_phase_duration_seconds_bucket{namespace=~\"$namespace\", job=~\"$job\", pod=~\"$pod\"}[$__rate_interval])))",
+          "legendFormat": "{{namespace}}/{{job}} {{gen_ai_inference_phase}} p99"
         }
       ],
       "title": "Request phase duration",

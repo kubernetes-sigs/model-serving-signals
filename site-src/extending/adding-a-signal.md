@@ -81,11 +81,11 @@ whole key quoted too:
 
 ```yaml
 signals:
-  'gen_ai.server.request.phase.duration{"gen_ai.server.request.phase"="prefill"}': vllm:request_prefill_time_seconds
-  'gen_ai.server.request.phase.duration{"gen_ai.server.request.phase"="decode"}': vllm:request_decode_time_seconds
+  'gen_ai.server.request.phase.duration{"gen_ai.inference.phase"="prefill"}': vllm:request_prefill_time_seconds
+  'gen_ai.server.request.phase.duration{"gen_ai.inference.phase"="decode"}': vllm:request_decode_time_seconds
 ```
 
-The exporter adds the attribute as a label (`gen_ai_server_request_phase="prefill"`) to every series the line
+The exporter adds the attribute as a label (`gen_ai_inference_phase="prefill"`) to every series the line
 selects, and all lines end up in one metric family.
 
 Add a line for every engine that exposes an equivalent metric. If an engine does not provide the signal,

@@ -50,7 +50,7 @@ const (
 	// RequestPhaseDurationSignal is the time a request spends in each phase, split by RequestPhaseAttribute.
 	RequestPhaseDurationSignal = "gen_ai.server.request.phase.duration"
 	// RequestPhaseAttribute is the phase a RequestPhaseDurationSignal series belongs to.
-	RequestPhaseAttribute = "gen_ai.server.request.phase"
+	RequestPhaseAttribute = "gen_ai.inference.phase"
 )
 
 // init registers the contract signals. Adding a signal to the contract means adding it here.
@@ -168,9 +168,9 @@ type Signal struct {
 
 // Attribute is a contract attribute with a fixed set of allowed values.
 type Attribute struct {
-	// Name is the OpenTelemetry attribute name, e.g. "gen_ai.server.request.phase".
+	// Name is the OpenTelemetry attribute name, e.g. "gen_ai.inference.phase".
 	Name string
-	// PrometheusName is the label name the attribute is exported under, e.g. "gen_ai_server_request_phase".
+	// PrometheusName is the label name the attribute is exported under, e.g. "gen_ai_inference_phase".
 	PrometheusName string
 	// Values lists the values the attribute may take.
 	Values []string

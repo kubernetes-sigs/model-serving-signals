@@ -198,7 +198,7 @@ local prometheus = g.query.prometheus;
             'Request phase duration',
             'Time a request spends in each phase: queue, prefill or decode (gen_ai.server.request.phase.duration). Quantiles are per phase.',
             'gen_ai_server_request_phase_duration_seconds',
-            ['gen_ai_server_request_phase'],
+            ['gen_ai_inference_phase'],
           ),
           row.new('Per pod'),
           panel(

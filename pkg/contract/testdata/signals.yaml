@@ -14,8 +14,8 @@
   type: histogram
   unit: s
 - attributes:
-  - name: gen_ai.server.request.phase
-    prometheusName: gen_ai_server_request_phase
+  - name: gen_ai.inference.phase
+    prometheusName: gen_ai_inference_phase
     values:
     - queue
     - prefill

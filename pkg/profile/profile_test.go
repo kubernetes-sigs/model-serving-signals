@@ -110,9 +110,9 @@ signals:
 			yaml: `
 name: test
 signals:
-  'gen_ai.server.request.phase.duration{"gen_ai.server.request.phase"="inference"}': test:a
+  'gen_ai.server.request.phase.duration{"gen_ai.inference.phase"="inference"}': test:a
 `,
-			expectedErr: "invalid profile: attribute 'gen_ai.server.request.phase'",
+			expectedErr: "invalid profile: attribute 'gen_ai.inference.phase'",
 		},
 		{
 			name:        "Missing file",
@@ -143,9 +143,9 @@ signals:
 
 func TestMappings(t *testing.T) {
 	const (
-		prefillKey = `gen_ai.server.request.phase.duration{"gen_ai.server.request.phase"="prefill"}`
-		decodeKey  = `gen_ai.server.request.phase.duration{"gen_ai.server.request.phase"="decode"}`
-		queueKey   = `gen_ai.server.request.phase.duration{"gen_ai.server.request.phase"="queue"}`
+		prefillKey = `gen_ai.server.request.phase.duration{"gen_ai.inference.phase"="prefill"}`
+		decodeKey  = `gen_ai.server.request.phase.duration{"gen_ai.inference.phase"="decode"}`
+		queueKey   = `gen_ai.server.request.phase.duration{"gen_ai.inference.phase"="queue"}`
 	)
 	phaseSignal := contract.Signals[contract.RequestPhaseDurationSignal]
 	durationSignal := contract.Signals[requestDurationSignal]
@@ -176,74 +176,74 @@ func TestMappings(t *testing.T) {
 		},
 		{
 			name:    "Whitespace around the selector",
-			signals: map[string]string{`gen_ai.server.request.phase.duration { "gen_ai.server.request.phase" = "queue" }`: "test:queue_seconds"},
+			signals: map[string]string{`gen_ai.server.request.phase.duration { "gen_ai.inference.phase" = "queue" }`: "test:queue_seconds"},
 			expectedMappings: []Mapping{
 				{Signal: phaseSignal, Attributes: map[string]string{contract.RequestPhaseAttribute: "queue"}, PromQL: "test:queue_seconds"},
 			},
 		},
 		{
 			name:        "Same series written twice",
-			signals:     map[string]string{queueKey: anyMetric, `gen_ai.server.request.phase.duration{"gen_ai.server.request.phase"="queue" }`: otherMetric},
+			signals:     map[string]string{queueKey: anyMetric, `gen_ai.server.request.phase.duration{"gen_ai.inference.phase"="queue" }`: otherMetric},
 			expectedErr: "map the same series",
 		},
 		{
 			name:        "Required attribute missing",
 			signals:     map[string]string{contract.RequestPhaseDurationSignal: prefillMetric},
-			expectedErr: "requires attribute 'gen_ai.server.request.phase'",
+			expectedErr: "requires attribute 'gen_ai.inference.phase'",
 		},
 		{
 			name:        "Value not allowed",
-			signals:     map[string]string{`gen_ai.server.request.phase.duration{"gen_ai.server.request.phase"="inference"}`: anyMetric},
+			signals:     map[string]string{`gen_ai.server.request.phase.duration{"gen_ai.inference.phase"="inference"}`: anyMetric},
 			expectedErr: "does not allow 'inference'",
 		},
 		{
 			name:        "Attribute not declared by the signal",
-			signals:     map[string]string{`gen_ai.server.request.duration{"gen_ai.server.request.phase"="queue"}`: anyMetric},
-			expectedErr: "has no attribute 'gen_ai.server.request.phase'",
+			signals:     map[string]string{`gen_ai.server.request.duration{"gen_ai.inference.phase"="queue"}`: anyMetric},
+			expectedErr: "has no attribute 'gen_ai.inference.phase'",
 		},
 		{
 			name:        "Unknown attribute",
-			signals:     map[string]string{`gen_ai.server.request.phase.duration{"gen_ai.server.request.phase"="queue",stage="x"}`: anyMetric},
+			signals:     map[string]string{`gen_ai.server.request.phase.duration{"gen_ai.inference.phase"="queue",stage="x"}`: anyMetric},
 			expectedErr: "has no attribute 'stage'",
 		},
 		{
 			name:        "Non-equality matcher",
-			signals:     map[string]string{`gen_ai.server.request.phase.duration{"gen_ai.server.request.phase"=~"queue"}`: anyMetric},
+			signals:     map[string]string{`gen_ai.server.request.phase.duration{"gen_ai.inference.phase"=~"queue"}`: anyMetric},
 			expectedErr: "only '=' is allowed",
 		},
 		{
 			name:        "Attribute set twice",
-			signals:     map[string]string{`gen_ai.server.request.phase.duration{"gen_ai.server.request.phase"="queue","gen_ai.server.request.phase"="decode"}`: anyMetric},
+			signals:     map[string]string{`gen_ai.server.request.phase.duration{"gen_ai.inference.phase"="queue","gen_ai.inference.phase"="decode"}`: anyMetric},
 			expectedErr: "more than once",
 		},
 		{
 			name:        "Signal name inside the braces",
-			signals:     map[string]string{`{"gen_ai.server.request.phase.duration","gen_ai.server.request.phase"="queue"}`: anyMetric},
+			signals:     map[string]string{`{"gen_ai.server.request.phase.duration","gen_ai.inference.phase"="queue"}`: anyMetric},
 			expectedErr: "must start with a contract signal name",
 		},
 		{
 			name:        "Metric name matcher after the signal name",
-			signals:     map[string]string{`gen_ai.server.request.phase.duration{__name__="x","gen_ai.server.request.phase"="queue"}`: anyMetric},
+			signals:     map[string]string{`gen_ai.server.request.phase.duration{__name__="x","gen_ai.inference.phase"="queue"}`: anyMetric},
 			expectedErr: "not inside them",
 		},
 		{
 			name:        "Unquoted dotted attribute",
-			signals:     map[string]string{`gen_ai.server.request.phase.duration{gen_ai.server.request.phase="queue"}`: anyMetric},
+			signals:     map[string]string{`gen_ai.server.request.phase.duration{gen_ai.inference.phase="queue"}`: anyMetric},
 			expectedErr: "invalid attributes",
 		},
 		{
 			name:        "Unterminated braces",
-			signals:     map[string]string{`gen_ai.server.request.phase.duration{"gen_ai.server.request.phase"="queue"`: anyMetric},
+			signals:     map[string]string{`gen_ai.server.request.phase.duration{"gen_ai.inference.phase"="queue"`: anyMetric},
 			expectedErr: "invalid attributes",
 		},
 		{
 			name:        "Empty attribute value",
-			signals:     map[string]string{`gen_ai.server.request.phase.duration{"gen_ai.server.request.phase"=""}`: anyMetric},
+			signals:     map[string]string{`gen_ai.server.request.phase.duration{"gen_ai.inference.phase"=""}`: anyMetric},
 			expectedErr: "does not allow ''",
 		},
 		{
 			name:        "Empty attribute value next to a valid one",
-			signals:     map[string]string{`gen_ai.server.request.phase.duration{"gen_ai.server.request.phase"="queue",stage=""}`: anyMetric},
+			signals:     map[string]string{`gen_ai.server.request.phase.duration{"gen_ai.inference.phase"="queue",stage=""}`: anyMetric},
 			expectedErr: "has no attribute 'stage'",
 		},
 		{
@@ -276,8 +276,8 @@ func TestNewWithAttributes(t *testing.T) {
 name: test
 signals:
   gen_ai.server.request.duration: test:e2e_request_latency_seconds
-  'gen_ai.server.request.phase.duration{"gen_ai.server.request.phase"="prefill"}': test:prefill_seconds
-  'gen_ai.server.request.phase.duration{"gen_ai.server.request.phase"="decode"}': test:decode_seconds
+  'gen_ai.server.request.phase.duration{"gen_ai.inference.phase"="prefill"}': test:prefill_seconds
+  'gen_ai.server.request.phase.duration{"gen_ai.inference.phase"="decode"}': test:decode_seconds
 `
 	path := filepath.Join(t.TempDir(), "profile.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(profileYAML), 0o600))

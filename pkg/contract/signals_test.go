@@ -61,7 +61,7 @@ func TestAttributes(t *testing.T) {
 	if !ok {
 		t.Fatalf("signal %s does not declare attribute %s", RequestPhaseDurationSignal, RequestPhaseAttribute)
 	}
-	if want := "gen_ai_server_request_phase"; attr.PrometheusName != want {
+	if want := "gen_ai_inference_phase"; attr.PrometheusName != want {
 		t.Errorf("PrometheusName = %s, want %s", attr.PrometheusName, want)
 	}
 	for _, phase := range []string{"queue", "prefill", "decode"} {

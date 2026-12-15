@@ -30,7 +30,7 @@ signals:
   Histogram selectors preserve the native buckets, count, and sum.
 - Every key must be a signal defined in the contract; unknown fields are rejected.
   Signals with [contract attributes](../site-src/reference/contract.md#attributes) are mapped once per value, with
-  the value after the name, e.g. `'gen_ai.server.request.phase.duration{"gen_ai.server.request.phase"="prefill"}'`.
+  the value after the name, e.g. `'gen_ai.server.request.phase.duration{"gen_ai.inference.phase"="prefill"}'`.
 - The native instrument type must match the contract signal. The exporter logs and skips mismatches.
 - A contract signal that is left out of `signals` is one the engine does not provide; metrics-exporter skips it.
 

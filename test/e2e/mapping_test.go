@@ -30,8 +30,8 @@ import (
 
 // phaseFamily is an exporter family with two mappings of the phase signal and one series without the attribute.
 const phaseFamily = `# TYPE gen_ai_server_request_phase_duration_seconds gauge
-gen_ai_server_request_phase_duration_seconds{gen_ai_server_request_phase="prefill",model_name="tiny"} 1
-gen_ai_server_request_phase_duration_seconds{gen_ai_server_request_phase="decode",model_name="tiny"} 2
+gen_ai_server_request_phase_duration_seconds{gen_ai_inference_phase="prefill",model_name="tiny"} 1
+gen_ai_server_request_phase_duration_seconds{gen_ai_inference_phase="decode",model_name="tiny"} 2
 gen_ai_server_request_phase_duration_seconds{model_name="tiny"} 3
 `
 
@@ -48,7 +48,7 @@ func TestMappingSeries(t *testing.T) {
 		{
 			name:     "signal without attributes keeps every series",
 			mapping:  profile.Mapping{Signal: running, Attributes: map[string]string{}},
-			expected: map[string]float64{"gen_ai_server_request_phase=prefill,model_name=tiny": 1, "gen_ai_server_request_phase=decode,model_name=tiny": 2, "model_name=tiny": 3},
+			expected: map[string]float64{"gen_ai_inference_phase=prefill,model_name=tiny": 1, "gen_ai_inference_phase=decode,model_name=tiny": 2, "model_name=tiny": 3},
 		},
 		{
 			name:     "keeps the mapping's series and drops the attribute label",
@@ -93,6 +93,6 @@ func TestMappingName(t *testing.T) {
 	running := contract.Signals["gen_ai.server.request.running"]
 
 	require.Equal(t, "gen_ai.server.request.running", mappingName(profile.Mapping{Signal: running, Attributes: map[string]string{}}))
-	require.Equal(t, "gen_ai.server.request.phase.duration{gen_ai.server.request.phase=prefill}",
+	require.Equal(t, "gen_ai.server.request.phase.duration{gen_ai.inference.phase=prefill}",
 		mappingName(profile.Mapping{Signal: phase, Attributes: map[string]string{contract.RequestPhaseAttribute: "prefill"}}))
 }

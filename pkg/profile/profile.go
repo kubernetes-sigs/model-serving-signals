@@ -41,7 +41,7 @@ type Profile struct {
 	// Histogram signals select native histogram families to preserve their buckets.
 	//
 	// If the signal has attributes, the key also sets their values, e.g.
-	// `gen_ai.server.request.phase.duration{"gen_ai.server.request.phase"="prefill"}`, and the signal
+	// `gen_ai.server.request.phase.duration{"gen_ai.inference.phase"="prefill"}`, and the signal
 	// gets one entry per value.
 	Signals map[string]string `json:"signals"`
 }

@@ -369,7 +369,7 @@ func compareFamilies(t *testing.T, signal *contract.Signal, native, emitted *dto
 }
 
 // mappingName names a mapping's subtest after its signal and attribute values, e.g.
-// gen_ai.server.request.phase.duration{gen_ai.server.request.phase=prefill}.
+// gen_ai.server.request.phase.duration{gen_ai.inference.phase=prefill}.
 func mappingName(m profile.Mapping) string {
 	if len(m.Attributes) == 0 {
 		return m.Signal.Name
