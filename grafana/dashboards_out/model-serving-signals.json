@@ -315,14 +315,65 @@
       "type": "timeseries"
     },
     {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$datasource"
+      },
+      "description": "Time a request spends in each phase: queue, prefill or decode (gen_ai.server.request.phase.duration). Quantiles are per phase. One line per workload and percentile, since engines use different histogram buckets.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "min": 0,
+          "unit": "s"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 18
+      },
+      "id": 9,
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "v13.0.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$datasource"
+          },
+          "expr": "histogram_quantile(0.5, sum by (namespace, job, gen_ai_server_request_phase, le) (rate(gen_ai_server_request_phase_duration_seconds_bucket{namespace=~\"$namespace\", job=~\"$job\", pod=~\"$pod\"}[$__rate_interval])))",
+          "legendFormat": "{{namespace}}/{{job}} {{gen_ai_server_request_phase}} p50"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$datasource"
+          },
+          "expr": "histogram_quantile(0.99, sum by (namespace, job, gen_ai_server_request_phase, le) (rate(gen_ai_server_request_phase_duration_seconds_bucket{namespace=~\"$namespace\", job=~\"$job\", pod=~\"$pod\"}[$__rate_interval])))",
+          "legendFormat": "{{namespace}}/{{job}} {{gen_ai_server_request_phase}} p99"
+        }
+      ],
+      "title": "Request phase duration",
+      "type": "timeseries"
+    },
+    {
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 18
+        "y": 26
       },
-      "id": 9,
+      "id": 10,
       "panels": [
 
       ],
@@ -349,9 +400,9 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 19
+        "y": 27
       },
-      "id": 10,
+      "id": 11,
       "options": {
         "tooltip": {
           "mode": "multi",
@@ -392,9 +443,9 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 19
+        "y": 27
       },
-      "id": 11,
+      "id": 12,
       "options": {
         "tooltip": {
           "mode": "multi",
@@ -435,9 +486,9 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 19
+        "y": 27
       },
-      "id": 12,
+      "id": 13,
       "options": {
         "tooltip": {
           "mode": "multi",
@@ -479,9 +530,9 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 27
+        "y": 35
       },
-      "id": 13,
+      "id": 14,
       "options": {
         "tooltip": {
           "mode": "multi",

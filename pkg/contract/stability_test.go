@@ -31,11 +31,20 @@ var update = flag.Bool("update", false, "update the golden contract signals file
 // goldenSignal is the reviewable snapshot of a contract signal. Its stability level is carried in the
 // Description prefix (e.g. "[ALPHA] ..."), so bumping a signal's stability shows up as a diff here too.
 type goldenSignal struct {
-	Name           string `json:"name"`
-	Unit           string `json:"unit"`
-	Type           string `json:"type"`
-	PrometheusName string `json:"prometheusName"`
-	Description    string `json:"description"`
+	Name           string            `json:"name"`
+	Unit           string            `json:"unit"`
+	Type           string            `json:"type"`
+	PrometheusName string            `json:"prometheusName"`
+	Description    string            `json:"description"`
+	Attributes     []goldenAttribute `json:"attributes,omitempty"`
+}
+
+// goldenAttribute is the reviewable snapshot of a contract attribute, so changing its name or allowed values
+// shows up as a diff too.
+type goldenAttribute struct {
+	Name           string   `json:"name"`
+	PrometheusName string   `json:"prometheusName"`
+	Values         []string `json:"values"`
 }
 
 // TestSignalsGolden locks the contract: any change to a signal's name, unit, type, Prometheus name,
@@ -52,6 +61,7 @@ func TestSignalsGolden(t *testing.T) {
 			Type:           s.MetricTypeName,
 			PrometheusName: s.PrometheusName,
 			Description:    s.Description,
+			Attributes:     goldenAttributes(s.Attributes),
 		})
 	}
 	sort.Slice(snapshot, func(i, j int) bool { return snapshot[i].Name < snapshot[j].Name })
@@ -75,4 +85,12 @@ func TestSignalsGolden(t *testing.T) {
 	if string(got) != string(want) {
 		t.Errorf("contract signals differ from the golden file; if this change is intended, regenerate it with `make update-contract-golden` and review the diff.\ngot:\n%s\nwant:\n%s", got, want)
 	}
+}
+
+func goldenAttributes(attributes []Attribute) []goldenAttribute {
+	golden := make([]goldenAttribute, 0, len(attributes))
+	for _, a := range attributes {
+		golden = append(golden, goldenAttribute(a))
+	}
+	return golden
 }

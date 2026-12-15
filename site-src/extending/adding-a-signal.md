@@ -35,6 +35,14 @@ naming conventions, and say what it means:
 mustRegister(newSignal("gen_ai.server.request.queued", requestCounterUnit, otlptranslator.MetricTypeGauge, "Number of requests admitted by the server but not yet scheduled into a batch.", metrics.ALPHA))
 ```
 
+If the signal is split by something every engine should report the same way, such as the request phase, declare
+an attribute with its allowed values. Profiles then map the signal once per value:
+
+```go
+mustRegister(newSignal(RequestPhaseDurationSignal, secondsUnit, otlptranslator.MetricTypeHistogram, "Time a request spends in one phase on the server, broken down by phase: queue, prefill or decode. Each request records one observation per phase, so compute quantiles per phase; a quantile across all phases does not describe any request.", metrics.ALPHA,
+	attribute{name: RequestPhaseAttribute, values: []string{"queue", "prefill", "decode"}}))
+```
+
 The unit argument follows OpenTelemetry conventions: annotation units such as `requestCounterUnit`
 (`"{request}"`) do not add a Prometheus suffix, while time units such as `"s"` add `_seconds`.
 
@@ -67,6 +75,19 @@ signals:
   gen_ai.server.request.running: vllm:num_requests_running{model_name="example"}
 ```
 
+For a signal with attributes, write the values in braces after the name, using `=` only, and add one line per
+value the engine provides. Attribute names contain dots, so PromQL needs them quoted, and YAML then needs the
+whole key quoted too:
+
+```yaml
+signals:
+  'gen_ai.server.request.phase.duration{"gen_ai.server.request.phase"="prefill"}': vllm:request_prefill_time_seconds
+  'gen_ai.server.request.phase.duration{"gen_ai.server.request.phase"="decode"}': vllm:request_decode_time_seconds
+```
+
+The exporter adds the attribute as a label (`gen_ai_server_request_phase="prefill"`) to every series the line
+selects, and all lines end up in one metric family.
+
 Add a line for every engine that exposes an equivalent metric. If an engine does not provide the signal,
 leave it out: an absent key means "this engine does not have it" and the exporter skips it.
 
@@ -82,11 +103,11 @@ the exporter refuses to start with `unsupported ... signal`. To support it:
 1. Add a case to `converterFor` returning a function with the signature
 
    ```go
-   func(signal *contract.Signal, family *dto.MetricFamily) ([]prometheus.Metric, error)
+   func(signal *contract.Signal, attributes prometheus.Labels, family *dto.MetricFamily) ([]prometheus.Metric, error)
    ```
 
    Use the helpers already there: `expectType` to check the native instrument type, and `perSample` to build
-   one metric per native sample with its labels carried over. `convertGauge` is the smallest example.
+   one metric per native sample with its labels carried over and the contract attributes added. `convertGauge` is the smallest example.
 2. Add a test in `translator_test.go` following `TestCollectHistogram`:
    feed a fake exposition through `fakeScraper` and compare the output with `testutil.CollectAndCompare`.
 

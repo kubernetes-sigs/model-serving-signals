@@ -36,6 +36,9 @@ The profile loader checks these fields:
 - `name` is required.
 - `signals` must contain at least one entry.
 - Every key must be a contract signal name; unknown keys are rejected.
+- A signal with attributes must set each one with `=` and an allowed value, e.g.
+  `gen_ai.server.request.phase.duration{"gen_ai.server.request.phase"="prefill"}`. Signals without attributes
+  can't set any, and two keys can't set the same values. See [attributes](../reference/contract.md#attributes).
 - Every value is a non-empty mapping string. The translator validates its PromQL at startup.
 - Unknown top-level fields are rejected.
 

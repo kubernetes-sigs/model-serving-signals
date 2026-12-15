@@ -13,6 +13,21 @@
   prometheusName: gen_ai_server_request_duration_seconds
   type: histogram
   unit: s
+- attributes:
+  - name: gen_ai.server.request.phase
+    prometheusName: gen_ai_server_request_phase
+    values:
+    - queue
+    - prefill
+    - decode
+  description: '[ALPHA] Time a request spends in one phase on the server, broken down
+    by phase: queue, prefill or decode. Each request records one observation per phase,
+    so compute quantiles per phase; a quantile across all phases does not describe
+    any request.'
+  name: gen_ai.server.request.phase.duration
+  prometheusName: gen_ai_server_request_phase_duration_seconds
+  type: histogram
+  unit: s
 - description: '[ALPHA] Number of requests admitted by the server but not yet scheduled
     into a batch.'
   name: gen_ai.server.request.queued
