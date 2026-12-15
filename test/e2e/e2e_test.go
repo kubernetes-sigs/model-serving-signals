@@ -47,7 +47,10 @@ import (
 	"time"
 
 	dto "github.com/prometheus/client_model/go"
+	"github.com/prometheus/common/expfmt"
+	"github.com/prometheus/common/model"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"sigs.k8s.io/model-serving-signals/pkg/contract"
 	"sigs.k8s.io/model-serving-signals/pkg/profile"
@@ -499,4 +502,73 @@ func assertEqual(t *testing.T, what string, want, got float64) {
 	t.Helper()
 	// Tiny delta for float sums that round-trip through text exposition; integer counts compare exactly within it.
 	assert.InDelta(t, want, got, 1e-9, "%s mismatch: native=%v exporter=%v", what, want, got)
+}
+
+// phaseFamily is an exporter family with two mappings of the phase signal and one series without the attribute.
+const phaseFamily = `# TYPE gen_ai_server_request_phase_duration_seconds gauge
+gen_ai_server_request_phase_duration_seconds{gen_ai_inference_phase="prefill",model_name="tiny"} 1
+gen_ai_server_request_phase_duration_seconds{gen_ai_inference_phase="decode",model_name="tiny"} 2
+gen_ai_server_request_phase_duration_seconds{model_name="tiny"} 3
+`
+
+func TestMappingSeries(t *testing.T) {
+	phase := contract.Signals[contract.RequestPhaseDurationSignal]
+	running := contract.Signals["gen_ai.server.request.running"]
+
+	tests := []struct {
+		name        string
+		mapping     profile.Mapping
+		expected    map[string]float64 // label set without attributes -> value
+		expectedErr string
+	}{
+		{
+			name:     "signal without attributes keeps every series",
+			mapping:  profile.Mapping{Signal: running, Attributes: map[string]string{}},
+			expected: map[string]float64{"gen_ai_inference_phase=prefill,model_name=tiny": 1, "gen_ai_inference_phase=decode,model_name=tiny": 2, "model_name=tiny": 3},
+		},
+		{
+			name:     "keeps the mapping's series and drops the attribute label",
+			mapping:  profile.Mapping{Signal: phase, Attributes: map[string]string{contract.RequestPhaseAttribute: "decode"}},
+			expected: map[string]float64{"model_name=tiny": 2},
+		},
+		{
+			name:     "no series for an unmapped value",
+			mapping:  profile.Mapping{Signal: phase, Attributes: map[string]string{contract.RequestPhaseAttribute: "queue"}},
+			expected: map[string]float64{},
+		},
+		{
+			name:        "attribute the signal does not declare",
+			mapping:     profile.Mapping{Signal: running, Attributes: map[string]string{contract.RequestPhaseAttribute: "queue"}},
+			expectedErr: "has no attribute",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			parser := expfmt.NewTextParser(model.UTF8Validation)
+			families, err := parser.TextToMetricFamilies(strings.NewReader(phaseFamily))
+			require.NoError(t, err)
+
+			got, err := mappingSeries(test.mapping, families["gen_ai_server_request_phase_duration_seconds"])
+
+			if test.expectedErr != "" {
+				require.ErrorContains(t, err, test.expectedErr)
+				return
+			}
+			require.NoError(t, err)
+			values := map[string]float64{}
+			for key, m := range seriesByLabels(got) {
+				values[key] = m.GetGauge().GetValue()
+			}
+			require.Equal(t, test.expected, values)
+		})
+	}
+}
+
+func TestMappingName(t *testing.T) {
+	phase := contract.Signals[contract.RequestPhaseDurationSignal]
+	running := contract.Signals["gen_ai.server.request.running"]
+
+	require.Equal(t, "gen_ai.server.request.running", mappingName(profile.Mapping{Signal: running, Attributes: map[string]string{}}))
+	require.Equal(t, "gen_ai.server.request.phase.duration{gen_ai.inference.phase=prefill}",
+		mappingName(profile.Mapping{Signal: phase, Attributes: map[string]string{contract.RequestPhaseAttribute: "prefill"}}))
 }
