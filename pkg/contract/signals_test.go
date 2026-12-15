@@ -16,7 +16,12 @@ limitations under the License.
 
 package contract
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/prometheus/otlptranslator"
+	"k8s.io/component-base/metrics"
+)
 
 func TestPrometheusName(t *testing.T) {
 	tests := map[string]struct {
@@ -46,5 +51,15 @@ func TestDescriptionHasStability(t *testing.T) {
 	want := "[ALPHA] Number of requests admitted by the server but not yet scheduled into a batch."
 	if got := signal.Description; got != want {
 		t.Errorf("Description = %q, want %q", got, want)
+	}
+}
+
+func TestCounterSignal(t *testing.T) {
+	signal, err := newSignal("gen_ai.server.test.tokens", "{token}", otlptranslator.MetricTypeMonotonicCounter, "Test token counter.", metrics.ALPHA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if signal.PrometheusName != "gen_ai_server_test_tokens_total" || signal.MetricTypeName != "counter" {
+		t.Errorf("PrometheusName = %s, MetricTypeName = %s; want gen_ai_server_test_tokens_total, counter", signal.PrometheusName, signal.MetricTypeName)
 	}
 }
