@@ -125,6 +125,86 @@ func TestCollectLogsEmptyMapping(t *testing.T) {
 	require.Contains(t, logs.String(), "native")
 }
 
+// With priority scheduling, SGLang emits each request gauge once under priority="" (the total) and once per priority value.
+// Only the total must reach the contract signals, or summing them counts every request twice.
+func TestCollectSGLangPriorityRequestGauges(t *testing.T) {
+	prof, err := profile.New("../../catalog/profiles/sglang.yaml")
+	require.NoError(t, err)
+	tests := []struct{ name, exposition, want string }{
+		{
+			name: "priority scheduling enabled",
+			exposition: `# TYPE sglang:num_queue_reqs gauge
+sglang:num_queue_reqs{model_name="test",tp_rank="0",priority=""} 5
+sglang:num_queue_reqs{model_name="test",tp_rank="0",priority="0"} 3
+sglang:num_queue_reqs{model_name="test",tp_rank="0",priority="1"} 2
+# TYPE sglang:num_running_reqs gauge
+sglang:num_running_reqs{model_name="test",tp_rank="0",priority=""} 4
+sglang:num_running_reqs{model_name="test",tp_rank="0",priority="1"} 4
+`,
+			want: `# HELP gen_ai_server_request_queued [ALPHA] Number of requests admitted by the server but not yet scheduled into a batch.
+# TYPE gen_ai_server_request_queued gauge
+gen_ai_server_request_queued{model_name="test",tp_rank="0"} 5
+# HELP gen_ai_server_request_running [ALPHA] Number of requests executing forward passes.
+# TYPE gen_ai_server_request_running gauge
+gen_ai_server_request_running{model_name="test",tp_rank="0"} 4
+`,
+		},
+		{
+			name: "priority scheduling disabled",
+			exposition: `# TYPE sglang:num_queue_reqs gauge
+sglang:num_queue_reqs{model_name="test",tp_rank="0"} 5
+# TYPE sglang:num_running_reqs gauge
+sglang:num_running_reqs{model_name="test",tp_rank="0"} 4
+`,
+			want: `# HELP gen_ai_server_request_queued [ALPHA] Number of requests admitted by the server but not yet scheduled into a batch.
+# TYPE gen_ai_server_request_queued gauge
+gen_ai_server_request_queued{model_name="test",tp_rank="0"} 5
+# HELP gen_ai_server_request_running [ALPHA] Number of requests executing forward passes.
+# TYPE gen_ai_server_request_running gauge
+gen_ai_server_request_running{model_name="test",tp_rank="0"} 4
+`,
+		},
+		{
+			// SGLang merges --extra-metric-labels over its default labels, so a custom priority replaces the empty total label.
+			// The bundled profile then exports nothing rather than a value it cannot tell apart from a breakdown.
+			name: "custom priority label",
+			exposition: `# TYPE sglang:num_queue_reqs gauge
+sglang:num_queue_reqs{model_name="test",tp_rank="0",priority="gold"} 5
+# TYPE sglang:num_running_reqs gauge
+sglang:num_running_reqs{model_name="test",tp_rank="0",priority="gold"} 4
+`,
+			want: "",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			c, err := New(context.Background(), fakeScraper{exposition: test.exposition}, prof, testScrapeTimeout)
+			require.NoError(t, err)
+			require.NoError(t, testutil.CollectAndCompare(c, strings.NewReader(test.want),
+				"gen_ai_server_request_queued", "gen_ai_server_request_running"))
+		})
+	}
+}
+
+// A custom profile that selects the deployment's own priority value recovers the total, as the SGLang profile documents.
+func TestCollectSGLangCustomPriorityProfile(t *testing.T) {
+	prof := &profile.Profile{Name: "sglang", Signals: map[string]string{
+		"gen_ai.server.request.queued": `sglang:num_queue_reqs{priority="gold"}`,
+	}}
+	exposition := `# TYPE sglang:num_queue_reqs gauge
+sglang:num_queue_reqs{model_name="test",tp_rank="0",priority="gold"} 5
+sglang:num_queue_reqs{model_name="test",tp_rank="0",priority="0"} 3
+sglang:num_queue_reqs{model_name="test",tp_rank="0",priority="1"} 2
+`
+	c, err := New(context.Background(), fakeScraper{exposition: exposition}, prof, testScrapeTimeout)
+	require.NoError(t, err)
+	require.NoError(t, testutil.CollectAndCompare(c, strings.NewReader(
+		`# HELP gen_ai_server_request_queued [ALPHA] Number of requests admitted by the server but not yet scheduled into a batch.
+# TYPE gen_ai_server_request_queued gauge
+gen_ai_server_request_queued{model_name="test",priority="gold",tp_rank="0"} 5
+`), "gen_ai_server_request_queued"))
+}
+
 func TestCollectHistogramSelector(t *testing.T) {
 	exposition := vllmExpositionTiny + `vllm:e2e_request_latency_seconds_bucket{model_name="other",le="0.5"} 0
 vllm:e2e_request_latency_seconds_bucket{model_name="other",le="+Inf"} 1

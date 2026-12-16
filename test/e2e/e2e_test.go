@@ -47,6 +47,9 @@ import (
 	"time"
 
 	dto "github.com/prometheus/client_model/go"
+	"github.com/prometheus/common/model"
+	"github.com/prometheus/prometheus/model/labels"
+	"github.com/prometheus/prometheus/promql/parser"
 	"github.com/stretchr/testify/assert"
 
 	"sigs.k8s.io/model-serving-signals/pkg/contract"
@@ -166,7 +169,7 @@ func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model stri
 	if !ok {
 		t.Fatalf("profile does not map %q; cannot gate on in-flight requests", runningSignal)
 	}
-	waitForRunning(t, engineScraper, runningNative, scrapeTimeout)
+	waitForRunning(t, engineScraper, parseSelector(t, runningNative), scrapeTimeout)
 
 	ctx, cancel := context.WithTimeout(t.Context(), scrapeTimeout)
 	defer cancel()
@@ -179,7 +182,7 @@ func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model stri
 		t.Fatalf("scrape exporter: %v", err)
 	}
 
-	for signalName, nativeName := range prof.Signals {
+	for signalName, mapping := range prof.Signals {
 		signal, ok := contract.Signals[signalName]
 		if !ok {
 			t.Errorf("profile maps %q which is not a contract signal", signalName)
@@ -188,9 +191,9 @@ func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model stri
 		contractName := signal.PrometheusName
 
 		t.Run(signalName, func(t *testing.T) {
-			nativeFam, ok := native[nativeName]
+			nativeFam, ok := selectNative(native, parseSelector(t, mapping))
 			if !ok {
-				t.Fatalf("engine did not emit native metric %q (did the inference requests reach it?)", nativeName)
+				t.Fatalf("engine emitted no series matching %q (did the inference requests reach it?)", mapping)
 			}
 			contractFam, ok := emitted[contractName]
 			if !ok {
@@ -201,9 +204,9 @@ func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model stri
 	}
 }
 
-// waitForRunning polls the engine until the given native gauge is > 0, so the
+// waitForRunning polls the engine until the series the running mapping selects sum to > 0, so the
 // in-flight request is actually observable before the test scrapes.
-func waitForRunning(t *testing.T, scraper translator.Scraper, nativeName string, timeout time.Duration) {
+func waitForRunning(t *testing.T, scraper translator.Scraper, selector *parser.VectorSelector, timeout time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
@@ -211,13 +214,62 @@ func waitForRunning(t *testing.T, scraper translator.Scraper, nativeName string,
 		families, err := scraper.Scrape(ctx)
 		cancel()
 		if err == nil {
-			if fam, ok := families[nativeName]; ok && gaugeTotal(fam) > 0 {
+			if fam, ok := selectNative(families, selector); ok && gaugeTotal(fam) > 0 {
 				return
 			}
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	t.Fatalf("timed out waiting for %q > 0; no request stayed in-flight", nativeName)
+	t.Fatalf("timed out waiting for %q > 0; no request stayed in-flight", selector)
+}
+
+// parseSelector parses a profile mapping as the instant-vector selector the translator accepts.
+func parseSelector(t *testing.T, mapping string) *parser.VectorSelector {
+	t.Helper()
+	expr, err := parser.NewParser(parser.Options{}).ParseExpr(mapping)
+	if err != nil {
+		t.Fatalf("parse mapping %q: %v", mapping, err)
+	}
+	selector, ok := expr.(*parser.VectorSelector)
+	if !ok {
+		t.Fatalf("mapping %q is not an instant-vector selector", mapping)
+	}
+	return selector
+}
+
+// selectNative returns the native series a mapping selects, so the comparison sees exactly what the exporter
+// should translate.
+// An absent label matches the empty string, as in PromQL.
+func selectNative(families map[string]*dto.MetricFamily, selector *parser.VectorSelector) (*dto.MetricFamily, bool) {
+	var selected *dto.MetricFamily
+	for name, family := range families {
+		if selector.Name != "" && name != selector.Name {
+			continue
+		}
+		for _, m := range family.GetMetric() {
+			ls := map[string]string{model.MetricNameLabel: name}
+			for _, l := range m.GetLabel() {
+				ls[l.GetName()] = l.GetValue()
+			}
+			if !matchesAll(selector.LabelMatchers, ls) {
+				continue
+			}
+			if selected == nil {
+				selected = &dto.MetricFamily{Name: family.Name, Help: family.Help, Type: family.Type}
+			}
+			selected.Metric = append(selected.Metric, m)
+		}
+	}
+	return selected, selected != nil
+}
+
+func matchesAll(matchers []*labels.Matcher, ls map[string]string) bool {
+	for _, matcher := range matchers {
+		if !matcher.Matches(ls[matcher.Name]) {
+			return false
+		}
+	}
+	return true
 }
 
 // infer sends a single completion request to the frontend.
@@ -387,11 +439,15 @@ func compareSeries(t *testing.T, signal *contract.Signal, labels string, native,
 
 // seriesByLabels indexes a family's series by a sorted, stringified label set
 // so two families can be compared regardless of series order.
+// Empty-valued labels are skipped because Prometheus treats them as absent and the exporter drops them.
 func seriesByLabels(fam *dto.MetricFamily) map[string]*dto.Metric {
 	series := make(map[string]*dto.Metric, len(fam.GetMetric()))
 	for _, m := range fam.GetMetric() {
 		pairs := make([]string, 0, len(m.GetLabel()))
 		for _, l := range m.GetLabel() {
+			if l.GetValue() == "" {
+				continue
+			}
 			pairs = append(pairs, l.GetName()+"="+l.GetValue())
 		}
 		sort.Strings(pairs)
