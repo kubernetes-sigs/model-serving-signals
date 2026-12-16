@@ -3,7 +3,7 @@ hide:
   - toc
 ---
 
-# Model server contract
+# Model Server Contract
 
 The contract defines a common name, instrument type, unit, meaning, and stability level for each model-serving metric.
 The table below lists every signal that is part of the model-server contract.

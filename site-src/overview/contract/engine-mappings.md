@@ -1,4 +1,4 @@
-# Engine mappings
+# Engine Mappings
 
 Each bundled engine profile maps the engine's native metrics onto the [model server contract](index.md). Kubernetes integrations such as routing,
 autoscaling and dashboards work only with the contract metrics and do not depend on these mappings.
@@ -7,7 +7,7 @@ autoscaling and dashboards work only with the contract metrics and do not depend
 
     Profile: [`vllm.yaml`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/catalog/profiles/vllm.yaml)
 
-    | Contract metric | vLLM metric |
+    | Contract Signal | PromQL |
     | --- | --- |
     | `gen_ai.server.request.duration` | `vllm:e2e_request_latency_seconds` |
     | `gen_ai.server.time_to_first_token` | `vllm:time_to_first_token_seconds` |
@@ -20,7 +20,7 @@ autoscaling and dashboards work only with the contract metrics and do not depend
 
     Profile: [`sglang.yaml`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/catalog/profiles/sglang.yaml)
 
-    | Contract metric | SGLang metric |
+    | Contract Signal | PromQL |
     | --- | --- |
     | `gen_ai.server.request.duration` | `sglang:e2e_request_latency_seconds` |
     | `gen_ai.server.time_to_first_token` | `sglang:time_to_first_token_seconds` |
@@ -38,7 +38,7 @@ autoscaling and dashboards work only with the contract metrics and do not depend
 
     Profile: [`trt-llm.yaml`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/catalog/profiles/trt-llm.yaml)
 
-    | Contract metric | TensorRT-LLM metric |
+    | Contract Signal | PromQL |
     | --- | --- |
     | `gen_ai.server.request.duration` | `trtllm_e2e_request_latency_seconds` |
     | `gen_ai.server.time_to_first_token` | `trtllm_time_to_first_token_seconds` |
@@ -53,7 +53,7 @@ autoscaling and dashboards work only with the contract metrics and do not depend
 
     Profile: [`tokenspeed.yaml`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/catalog/profiles/tokenspeed.yaml)
 
-    | Contract metric | TokenSpeed metric |
+    | Contract Signal | PromQL |
     | --- | --- |
     | `gen_ai.server.request.duration` | `tokenspeed:e2e_request_latency_seconds` |
     | `gen_ai.server.time_to_first_token` | `tokenspeed:time_to_first_token_seconds` |
