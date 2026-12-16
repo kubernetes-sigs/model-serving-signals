@@ -1,0 +1,63 @@
+# Engine Mappings
+
+Each bundled engine profile maps the engine's native metrics onto the [model server contract](index.md). Kubernetes integrations such as routing,
+autoscaling and dashboards work only with the contract metrics and do not depend on these mappings.
+
+=== "vLLM"
+
+    Profile: [`vllm.yaml`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/catalog/profiles/vllm.yaml)
+
+    | Contract Signal | PromQL |
+    | --- | --- |
+    | `gen_ai.server.request.duration` | `vllm:e2e_request_latency_seconds` |
+    | `gen_ai.server.time_to_first_token` | `vllm:time_to_first_token_seconds` |
+    | `gen_ai.server.time_per_output_token` | `vllm:request_time_per_output_token_seconds` |
+    | `gen_ai.server.request.queued` | `vllm:num_requests_waiting` |
+    | `gen_ai.server.request.running` | `vllm:num_requests_running` |
+    | `gen_ai.server.kv_cache.utilization` | `vllm:kv_cache_usage_perc` |
+
+=== "SGLang"
+
+    Profile: [`sglang.yaml`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/catalog/profiles/sglang.yaml)
+
+    | Contract Signal | PromQL |
+    | --- | --- |
+    | `gen_ai.server.request.duration` | `sglang:e2e_request_latency_seconds` |
+    | `gen_ai.server.time_to_first_token` | `sglang:time_to_first_token_seconds` |
+    | `gen_ai.server.time_per_output_token` | `sglang:request_time_per_output_token_seconds` |
+    | `gen_ai.server.request.queued` | `sglang:num_queue_reqs{priority=""}` |
+    | `gen_ai.server.request.running` | `sglang:num_running_reqs{priority=""}` |
+    | `gen_ai.server.kv_cache.utilization` | — |
+
+    SGLang's request gauges select `priority=""`, the total that SGLang reports alongside a per-priority breakdown when [`--enable-priority-scheduling`](https://docs.sglang.io/docs/advanced_features/server_arguments#memory-and-scheduling) is set.
+    A `priority` key in SGLang's `--extra-metric-labels` replaces that empty value on the total, so the bundled profile exports neither gauge.
+    Remove or rename that key.
+    A custom profile that selects its value, for example `sglang:num_queue_reqs{priority="gold"}`, works only if the value never matches a real priority, because SGLang writes each breakdown under the same label and a matching one overwrites the total.
+
+=== "TensorRT-LLM"
+
+    Profile: [`trt-llm.yaml`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/catalog/profiles/trt-llm.yaml)
+
+    | Contract Signal | PromQL |
+    | --- | --- |
+    | `gen_ai.server.request.duration` | `trtllm_e2e_request_latency_seconds` |
+    | `gen_ai.server.time_to_first_token` | `trtllm_time_to_first_token_seconds` |
+    | `gen_ai.server.time_per_output_token` | `trtllm_time_per_output_token_seconds` |
+    | `gen_ai.server.request.queued` | `trtllm_num_requests_waiting` |
+    | `gen_ai.server.request.running` | `trtllm_num_requests_running` |
+    | `gen_ai.server.kv_cache.utilization` | `trtllm_kv_cache_utilization` |
+
+    TensorRT-LLM emits `trtllm_kv_cache_utilization` only when `enable_iter_perf_stats: true` is set in the `trtllm-serve --config` file (default false). Without it the exporter has no native metric to translate and the signal is missing.
+
+=== "TokenSpeed"
+
+    Profile: [`tokenspeed.yaml`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/catalog/profiles/tokenspeed.yaml)
+
+    | Contract Signal | PromQL |
+    | --- | --- |
+    | `gen_ai.server.request.duration` | `tokenspeed:e2e_request_latency_seconds` |
+    | `gen_ai.server.time_to_first_token` | `tokenspeed:time_to_first_token_seconds` |
+    | `gen_ai.server.time_per_output_token` | `tokenspeed:decode_time_per_output_token_seconds` |
+    | `gen_ai.server.request.queued` | `tokenspeed:num_requests_waiting` |
+    | `gen_ai.server.request.running` | — |
+    | `gen_ai.server.kv_cache.utilization` | — |

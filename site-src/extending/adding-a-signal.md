@@ -11,7 +11,7 @@ Adding a signal touches the following places:
 | 1. Declare the signal | `pkg/contract/signals.go` | Always |
 | 2. Map it in each engine profile | `catalog/profiles/<engine>.yaml` | Always, for every engine that provides it |
 | 3. Add a converter | `pkg/translator/translator.go` | Only if the signal uses an instrument type the translator does not re-emit yet |
-| 4. Update the contract documentation | [Model server contract](../reference/contract.md) | Always |
+| 4. Update the contract documentation | [Model server contract](../overview/contract/index.md) | Always |
 | 5. Add it to the Grafana dashboard | [Adding a signal to the dashboard](https://github.com/kubernetes-sigs/model-serving-signals/tree/main/grafana#adding-a-signal-to-the-dashboard) | Always |
 
 ## 1. Declare the signal in the contract
@@ -102,9 +102,9 @@ also verify its expected samples against a real or saved engine scrape.
 
 ## 5. Update the contract documentation
 
-Add the signal to the table in the [Model server contract](../reference/contract.md), including its
-standard name, stability level, instrument type, unit, and semantics. Add the corresponding native metric name for each
-engine that provides it, matching the engine profiles; use `N/A` for engines that do not provide it.
+Add the signal to the table in the [Model server contract](../overview/contract/index.md), including its
+standard name, stability level, instrument type, unit, and semantics. Add the corresponding native metric name to the
+[Engine mappings](../overview/contract/engine-mappings.md) tab of each engine that provides it, matching the engine profiles; use `N/A` for engines that do not provide it.
 
 ## 6. Add the signal to the Grafana dashboard
 
@@ -120,7 +120,7 @@ to add the panel, render the dashboard and update the dashboard guide.
 - [ ] Mapped in every `catalog/profiles/*.yaml` whose engine provides it
 - [ ] The translator re-emits the signal's instrument type, or a new converter was added with a test
 - [ ] `make test-e2e` passes and the signal appears as a subtest
-- [ ] Contract table in the [Model server contract](../reference/contract.md) updated with the signal and its engine mappings
+- [ ] Contract table in the [Model server contract](../overview/contract/index.md) updated with the signal, and [Engine mappings](../overview/contract/engine-mappings.md) updated with its native metric names
 - [ ] Panel added to the Grafana dashboard, `make grafana-generate` run, and `grafana/dashboards_out/` committed
 - [ ] [Grafana dashboard guide](../integrations/grafana.md) lists the new panel
 - [ ] `go test ./...` passes
