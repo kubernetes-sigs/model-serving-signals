@@ -81,7 +81,7 @@ Complete the release issue checklist and ensure that:
 - The release branch contains all intended changes and has owner approval.
 - CI is green for the exact commit being released.
 - The release notes describe every user-visible change since the previous tag.
-- Signal contract changes are reflected in [`site-src/reference/contract.md`](site-src/reference/contract.md) and the catalog profiles.
+- Signal contract changes are reflected in [`site-src/overview/contract/index.md`](site-src/overview/contract/index.md) and the catalog profiles.
 - Documentation builds successfully:
 
   ```shell

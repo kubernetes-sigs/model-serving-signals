@@ -35,14 +35,16 @@ This is an ongoing effort done in coordination and collaboration with our sponso
 
 > Unmodified engines conform today through a lightweight exporter container in the same Pod; as engines adopt the contract natively, the exporter goes away. Consumers and the conformance suite only depend on the Pod's endpoints.
 
-See our [model server contract](site-src/reference/contract.md) for the most up to date 
+See our [model server contract](https://model-serving-signals.sigs.k8s.io/overview/contract) for the most up to date 
 metrics contract.
 
 Our full roadmap is defined in the [Roadmap](#roadmap) section.
 
 ## Getting Started
 
-See our website at https://model-serving-signals.sigs.k8s.io for detailed documentation on the model-server metrics contract, integrations, and how to extend the contract with a new signal or a new metric.
+Follow our [Getting Started Guide](https://model-serving-signals.sigs.k8s.io/guides/getting-started) to get the `model-serving-signals` metrics-exporter up and running on your cluster.
+
+See our website at https://model-serving-signals.sigs.k8s.io for detailed documentation on the model-server metrics contract, integrations, and how to extend the contract with a new signal.
 
 ## Roadmap
 

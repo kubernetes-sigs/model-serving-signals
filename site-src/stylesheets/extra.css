@@ -40,3 +40,17 @@ img.center {
     display: block;
     margin: 20px auto;
 }
+
+/* Larger, more compact tables */
+.md-typeset table:not([class]) {
+    font-size: .7rem;
+}
+.md-typeset table:not([class]) th,
+.md-typeset table:not([class]) td {
+    padding: .75em .9em;
+}
+
+/* Keep the name in the first column of a table on one line */
+.md-typeset table:not([class]) td:first-child code {
+    white-space: nowrap;
+}

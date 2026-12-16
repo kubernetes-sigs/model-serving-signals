@@ -1,4 +1,4 @@
-# Quickstart
+# Getting Started
 
 Deploy a model server with the `model-serving-signals` metrics exporter sidecar and inspect the standardized contract metrics.
 
@@ -32,7 +32,7 @@ Choose an option below:
         kubectl port-forward svc/vllm-mocker 8000:8000 9464:9464
         ```
 
-    4. In another terminal, send a completion request:
+    4. In another terminal, send a chat completions request:
 
         ```bash
         curl -s http://localhost:8000/v1/chat/completions \
@@ -46,7 +46,7 @@ Choose an option below:
         curl -s http://localhost:9464/metrics | grep '^gen_ai_server_'
         ```
 
-        You should see the standardized contract metrics (`gen_ai_server_*`). See the [Model Server Contract](../reference/contract.md) for the full list of signals.
+        You should see the standardized contract metrics (`gen_ai_server_*`). See the [Model Server Contract](../overview/contract/index.md) for the full list of signals.
 
 === "vLLM (GPU)"
 
@@ -77,7 +77,7 @@ Choose an option below:
         kubectl port-forward deployment/qwen2-5-0-5b 8000:8000
         ```
 
-        In another terminal, send a completion request:
+        In another terminal, send a chat completions request:
 
         ```bash
         curl -s http://localhost:8000/v1/chat/completions \
@@ -97,7 +97,7 @@ Choose an option below:
         curl -s http://localhost:9464/metrics | grep '^gen_ai_server_'
         ```
 
-        You should see the standardized contract metrics (`gen_ai_server_*`). See the [Model Server Contract](../reference/contract.md) for the full list of signals.
+        You should see the standardized contract metrics (`gen_ai_server_*`). See the [Model Server Contract](../overview/contract/index.md) for the full list of signals.
 
 ## **Next Steps**
 

@@ -1,7 +1,7 @@
 # Engine profile catalog
 
 Each file in [`profiles/`](profiles/) is an engine profile for a model server.
-A profile maps the engine's native Prometheus metrics onto the unified [model-serving signal contract](../site-src/reference/contract.md).
+A profile maps the engine's native Prometheus metrics onto the unified [model-serving signal contract](../site-src/overview/contract/index.md).
 The metrics-exporter loads a single profile and re-emits each mapped native metric under its contract signal name, so
 consumers see the same metric names and semantics regardless of the engine behind them.
 

@@ -1,6 +1,6 @@
 # Grafana dashboard
 
-A Grafana dashboard for the [model server contract](https://model-serving-signals.sigs.k8s.io/reference/contract/),
+A Grafana dashboard for the [model server contract](https://model-serving-signals.sigs.k8s.io/overview/contract/),
 written in Jsonnet with [grafonnet](https://github.com/grafana/grafonnet) as a
 [monitoring mixin](https://monitoring.mixins.dev/). Every query uses only contract signal names
 (`gen_ai_server_*`), so the same dashboard works for every engine the exporter supports.

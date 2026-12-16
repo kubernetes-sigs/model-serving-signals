@@ -1,6 +1,6 @@
 # Grafana dashboard
 
-The project ships a Grafana dashboard built only on the [contract signals](../reference/contract.md). Because every
+The project ships a Grafana dashboard built only on the [contract signals](../overview/contract/index.md). Because every
 query uses the contract names (`gen_ai_server_*`), the same dashboard works for vLLM, SGLang, TensorRT-LLM,
 TokenSpeed and any other engine the exporter supports, with no changes.
 

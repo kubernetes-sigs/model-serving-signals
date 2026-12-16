@@ -22,7 +22,7 @@ Qwen2.5-0.5B-Instruct downloads from Hugging Face without an access request, so 
 
 ### What the exporter emits
 
-Scraping the exporter on `:9464` returns the contract signals (`gen_ai_server_*`) mapped from vLLM's native metrics, keeping the native labels such as `engine` and `model_name`. See the [signal contract](https://model-serving-signals.sigs.k8s.io/reference/contract/) for the full signal list.
+Scraping the exporter on `:9464` returns the contract signals (`gen_ai_server_*`) mapped from vLLM's native metrics, keeping the native labels such as `engine` and `model_name`. See the [signal contract](https://model-serving-signals.sigs.k8s.io/overview/contract/) for the full signal list.
 
 ### Exporter image
 
