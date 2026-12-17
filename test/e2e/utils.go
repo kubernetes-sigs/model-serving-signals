@@ -27,9 +27,6 @@ import (
 	"testing"
 	"time"
 
-	dto "github.com/prometheus/client_model/go"
-	"github.com/prometheus/common/expfmt"
-	"github.com/prometheus/common/model"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -38,8 +35,6 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
-
-	"sigs.k8s.io/model-serving-signals/pkg/translator"
 )
 
 const (
@@ -354,30 +349,6 @@ func (e endpoints) url(port int32, path string) string {
 func (e endpoints) inferenceURL(path string) string { return e.url(e.ports.inference, path) }
 func (e endpoints) engineMetricsURL() string        { return e.url(e.ports.engineMetrics, metricsPath) }
 func (e endpoints) exporterMetricsURL() string      { return e.url(e.ports.exporter, metricsPath) }
-
-// podScraper scrapes a Prometheus text endpoint through the pod transport;
-// translator.HTTPScraper always uses http.DefaultClient, which cannot reach
-// <namespace>.<pod> addresses.
-type podScraper struct {
-	client *http.Client
-	url    string
-}
-
-var _ translator.Scraper = podScraper{}
-
-func (s podScraper) Scrape(ctx context.Context) (map[string]*dto.MetricFamily, error) {
-	body, err := get(ctx, s.client, s.url)
-	if err != nil {
-		return nil, fmt.Errorf("scrape %s: %w", s.url, err)
-	}
-	// UTF-8 validation accepts engine names with colons, e.g. "vllm:num_requests_running".
-	parser := expfmt.NewTextParser(model.UTF8Validation)
-	families, err := parser.TextToMetricFamilies(strings.NewReader(body))
-	if err != nil {
-		return nil, fmt.Errorf("parse %s: %w", s.url, err)
-	}
-	return families, nil
-}
 
 // waitServable polls until the frontend lists the model and both metrics
 // endpoints answer. Pod readiness does not cover model discovery.
