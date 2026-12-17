@@ -42,18 +42,27 @@ type Scraper interface {
 	Scrape(ctx context.Context) (map[string]*dto.MetricFamily, error)
 }
 
-// HTTPScraper scrapes a Prometheus text exposition endpoint such as vLLM's or SGLang's /metrics.
-type HTTPScraper struct {
-	// url is the engine's metrics endpoint, e.g. "http://localhost:8000/metrics".
-	url string
-}
-
+// compile-time type validation
 var _ Scraper = (*HTTPScraper)(nil)
 
 // NewHTTPScraper returns an HTTP scraper for the metrics endpoint at http://host:port/path.
 func NewHTTPScraper(host string, port int, path string) Scraper {
+	return NewHTTPScraperWithClient(http.DefaultClient, host, port, path)
+}
+
+// NewHTTPScraperWithClient is like NewHTTPScraper but sends the scrape requests through the given client,
+// for endpoints the default client cannot reach.
+func NewHTTPScraperWithClient(client *http.Client, host string, port int, path string) Scraper {
 	u := url.URL{Scheme: "http", Host: net.JoinHostPort(host, strconv.Itoa(port)), Path: path}
-	return &HTTPScraper{url: u.String()}
+	return &HTTPScraper{client: client, url: u.String()}
+}
+
+// HTTPScraper scrapes a Prometheus text exposition endpoint such as vLLM's or SGLang's /metrics.
+type HTTPScraper struct {
+	// client sends the scrape requests.
+	client *http.Client
+	// url is the engine's metrics endpoint, e.g. "http://localhost:8000/metrics".
+	url string
 }
 
 // Scrape fetches and parses the engine's metrics.
@@ -64,7 +73,7 @@ func (s *HTTPScraper) Scrape(ctx context.Context) (map[string]*dto.MetricFamily,
 	}
 	req.Header.Set("Accept", string(expfmt.NewFormat(expfmt.TypeTextPlain)))
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := s.client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("scraping %s: %w", s.url, err)
 	}

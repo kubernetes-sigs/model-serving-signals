@@ -46,7 +46,7 @@ func TestHTTPScrape(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	families, err := (&HTTPScraper{url: srv.URL + "/metrics"}).Scrape(context.Background())
+	families, err := (&HTTPScraper{client: http.DefaultClient, url: srv.URL + "/metrics"}).Scrape(context.Background())
 	if err != nil {
 		t.Fatalf("Scrape: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestHTTPScrapeNon200(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	if _, err := (&HTTPScraper{url: srv.URL}).Scrape(context.Background()); err == nil {
+	if _, err := (&HTTPScraper{client: http.DefaultClient, url: srv.URL}).Scrape(context.Background()); err == nil {
 		t.Fatal("expected an error for a non-200 response")
 	}
 }
@@ -116,7 +116,7 @@ func TestHTTPScrapeParseErrorShowsWhatWasServed(t *testing.T) {
 			defer srv.Close()
 
 			endpoint := srv.URL + "/metrics"
-			_, err := (&HTTPScraper{url: endpoint}).Scrape(context.Background())
+			_, err := (&HTTPScraper{client: http.DefaultClient, url: endpoint}).Scrape(context.Background())
 			if err == nil {
 				t.Fatal("Scrape succeeded, want a parse error")
 			}
