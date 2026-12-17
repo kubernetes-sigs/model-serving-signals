@@ -50,10 +50,9 @@ See our website at https://model-serving-signals.sigs.k8s.io for detailed docume
 
 As we build `model-serving-signals` towards a GA release, we will continue to expand our capabilities, namely:
 
-1. Standardize the model-server metrics contract:
-    - Keep Extending model-server level metrics contract in coordination with the engines communities, making sure we land on similar semantics and standardized names.
-    - Implement model-server conformance suite that drives load and verifies that a model server is conformant with the metrics contract.
-1. Build off-the-shelf Kubernetes integrations on top of the contract, for example autoscaling (HPA/VPA) driven by model-server metrics.
+- Keep Extending model-server level signals contract in coordination with the engines communities, making sure we land on similar semantics and standardized names.
+- Implement model-server conformance suite that drives load and verifies that a model server pod is conformant with the signals contract.
+- Build off-the-shelf Kubernetes integrations on top of the contract, for example autoscaling (HPA/VPA) driven by model-server signals.
 
 ## Contributing
 
