@@ -75,7 +75,7 @@ It rejects computed expressions and selectors that request historical data when 
 
 ## 3. Add a converter if the signal type is new
 
-The translator re-emits histograms and gauges, chosen per signal by `converterFor` in
+The translator re-emits histograms, gauges and monotonic counters, chosen per signal by `converterFor` in
 [`pkg/translator/translator.go`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/pkg/translator/translator.go). If your signal uses another instrument type,
 the exporter refuses to start with `unsupported ... signal`. To support it:
 

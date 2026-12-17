@@ -96,6 +96,8 @@ func typeName(t otlptranslator.MetricType) string {
 		return "histogram"
 	case otlptranslator.MetricTypeGauge:
 		return "gauge"
+	case otlptranslator.MetricTypeMonotonicCounter:
+		return "counter"
 	default:
 		return "unknown"
 	}
