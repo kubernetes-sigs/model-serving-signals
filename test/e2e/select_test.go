@@ -63,3 +63,54 @@ sglang:num_queue_reqs{model_name="test"} 2
 	_, ok := selectNative(families, parseSelector(t, `sglang:num_running_reqs{priority="gold"}`))
 	assert.False(t, ok, "a selector that matches no series must report the native metric as missing")
 }
+
+// TestSelectMappingSum pins how the e2e check evaluates a mapping that adds gauge selectors.
+func TestSelectMappingSum(t *testing.T) {
+	textParser := expfmt.NewTextParser(model.UTF8Validation)
+	families, err := textParser.TextToMetricFamilies(strings.NewReader(
+		`# TYPE sglang:num_queue_reqs gauge
+sglang:num_queue_reqs{model_name="test",tp_rank="0",priority=""} 2
+sglang:num_queue_reqs{model_name="test",tp_rank="0",priority="1"} 2
+sglang:num_queue_reqs{model_name="test",tp_rank="1",priority=""} 1
+# TYPE sglang:num_grammar_queue_reqs gauge
+sglang:num_grammar_queue_reqs{model_name="test",tp_rank="0",priority=""} 3
+sglang:num_grammar_queue_reqs{model_name="test",tp_rank="1",priority=""} 0
+# TYPE sglang:num_decode_transfer_queue_reqs gauge
+sglang:num_decode_transfer_queue_reqs{model_name="test",tp_rank="0"} 4
+# TYPE sglang:num_requests_total counter
+sglang:num_requests_total{model_name="test",tp_rank="0",priority=""} 1
+sglang:num_requests_total{model_name="test",tp_rank="1",priority=""} 1
+`))
+	require.NoError(t, err)
+
+	fam, ok, err := selectMapping(families, parseMapping(t, `sglang:num_queue_reqs{priority=""} + sglang:num_grammar_queue_reqs`))
+	require.NoError(t, err)
+	require.True(t, ok)
+	series := seriesByLabels(fam)
+	assert.Equal(t, []string{"model_name=test,tp_rank=0", "model_name=test,tp_rank=1"}, sortedKeys(series))
+	assert.InDelta(t, 5, series["model_name=test,tp_rank=0"].GetGauge().GetValue(), 0)
+	assert.InDelta(t, 1, series["model_name=test,tp_rank=1"].GetGauge().GetValue(), 0)
+
+	_, ok, err = selectMapping(families, parseMapping(t, "sglang:missing + sglang:alsomissing"))
+	require.NoError(t, err)
+	assert.False(t, ok, "a sum whose terms match no series must report the native metric as missing")
+
+	// The exporter refuses these sums, so the check must not compute a value for them either.
+	for _, mapping := range []string{
+		`sglang:num_queue_reqs{priority=""} + sglang:num_decode_transfer_queue_reqs`,
+		"sglang:num_queue_reqs + sglang:num_grammar_queue_reqs",
+		"sglang:num_grammar_queue_reqs + sglang:missing",
+		"sglang:missing + sglang:num_grammar_queue_reqs",
+		"sglang:num_grammar_queue_reqs + sglang:num_requests_total",
+	} {
+		_, _, err := selectMapping(families, parseMapping(t, mapping))
+		assert.Error(t, err, mapping)
+	}
+
+	// A single selector keeps the exact family selectNative returns, histograms included.
+	single, ok, err := selectMapping(families, parseMapping(t, `sglang:num_queue_reqs{priority=""}`))
+	require.NoError(t, err)
+	require.True(t, ok)
+	want, _ := selectNative(families, parseSelector(t, `sglang:num_queue_reqs{priority=""}`))
+	assert.Equal(t, want, single)
+}

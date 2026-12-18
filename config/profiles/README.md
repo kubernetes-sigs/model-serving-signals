@@ -28,6 +28,12 @@ signals:
 - `signals` maps contract signal names to PromQL instant-vector selectors, e.g. `engine:requests{state="running"}`.
   Selectors filter samples from the current scrape. Bare metric names select all samples in that family.
   Histogram selectors preserve the native buckets, count, and sum.
+- A gauge signal can also map to a sum of selectors, e.g. `engine:queued{priority=""} + engine:grammar_queued`.
+  Series from the same scrape are added when they carry the same labels, with empty labels treated as absent.
+  Every term must be a gauge and select the same label sets; otherwise the exporter logs the mapping and skips the
+  signal for that scrape, since PromQL would drop the unpaired series and export a partial total.
+  A native series selected by more than one term is refused for the same reason.
+  `on()`, `ignoring()`, group modifiers, parentheses and other operators are rejected at startup.
 - Every key must be a signal defined in the contract; unknown fields are rejected.
 - The native instrument type must match the contract signal. The exporter logs and skips mismatches.
 - A contract signal that is left out of `signals` is one the engine does not provide; metrics-exporter skips it.

@@ -17,17 +17,20 @@ limitations under the License.
 package translator
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/prometheus/common/model"
+	"github.com/prometheus/otlptranslator"
 	"github.com/prometheus/prometheus/model/labels"
 	"github.com/prometheus/prometheus/promql/parser"
 
 	"sigs.k8s.io/model-serving-signals/pkg/contract"
 )
 
+// newMapping parses a profile mapping: one instant-vector selector, or a sum of them for a gauge signal.
 func newMapping(signal *contract.Signal, source string) (mapping, error) {
 	convert, err := converterFor(signal)
 	if err != nil {
@@ -37,29 +40,68 @@ func newMapping(signal *contract.Signal, source string) (mapping, error) {
 	if err != nil {
 		return mapping{}, fmt.Errorf("signal '%s': %w", signal.Name, err)
 	}
-	selector, ok := expr.(*parser.VectorSelector)
-	if !ok {
-		return mapping{}, fmt.Errorf("signal '%s': mapping must be an instant-vector selector over the current scrape", signal.Name)
+	terms, err := sumTerms(expr)
+	if err != nil {
+		return mapping{}, fmt.Errorf("signal '%s': %w", signal.Name, err)
 	}
-	if selector.OriginalOffset != 0 || selector.OriginalOffsetExpr != nil || selector.Timestamp != nil || selector.StartOrEnd != 0 {
-		return mapping{}, fmt.Errorf("signal '%s': time modifiers are unsupported because mappings only see the current scrape", signal.Name)
+	for _, selector := range terms {
+		if selector.OriginalOffset != 0 || selector.OriginalOffsetExpr != nil || selector.Timestamp != nil || selector.StartOrEnd != 0 {
+			return mapping{}, fmt.Errorf("signal '%s': time modifiers are unsupported because mappings only see the current scrape", signal.Name)
+		}
 	}
-	return mapping{signal: signal, native: source, convert: convert, selector: selector}, nil
+	// Adding histograms would need identical bucket boundaries on every term, which no profile needs yet.
+	if len(terms) > 1 && signal.Type != otlptranslator.MetricTypeGauge {
+		return mapping{}, fmt.Errorf("signal '%s': a sum of selectors is supported for only gauge signals", signal.Name)
+	}
+	return mapping{signal: signal, native: source, convert: convert, selectors: terms}, nil
+}
+
+// sumTerms returns the selectors of `a + b + ...`, or the one selector of a plain mapping.
+// PromQL parses a chain of additions left-associatively, so only the left operand can be another sum.
+// Parentheses, other operators and scalars are refused to keep the accepted language to what a profile needs.
+func sumTerms(expr parser.Expr) ([]*parser.VectorSelector, error) {
+	switch e := expr.(type) {
+	case *parser.VectorSelector:
+		return []*parser.VectorSelector{e}, nil
+	case *parser.BinaryExpr:
+		if e.Op != parser.ADD {
+			break
+		}
+		// on(), ignoring(labels) and group modifiers would pair series on a subset of their labels, so a term
+		// with an extra label could be folded into another series instead of being refused.
+		if vm := e.VectorMatching; vm != nil && (vm.On || len(vm.MatchingLabels) > 0 || vm.Card != parser.CardOneToOne) {
+			return nil, errors.New("vector matching modifiers are unsupported because terms match on their full label set")
+		}
+		right, ok := e.RHS.(*parser.VectorSelector)
+		if !ok {
+			break
+		}
+		left, err := sumTerms(e.LHS)
+		if err != nil {
+			return nil, err
+		}
+		return append(left, right), nil
+	}
+	return nil, errors.New("mapping must be an instant-vector selector, or a sum of them, over the current scrape")
 }
 
 // selectMetrics filters whole metric families, preserving classic histogram samples and types.
 func (m mapping) selectMetrics(families map[string]*dto.MetricFamily) ([]prometheus.Metric, error) {
+	if len(m.selectors) > 1 {
+		return m.selectSum(families)
+	}
+	selector := m.selectors[0]
 	var metrics []prometheus.Metric
 	seen := make(map[string]struct{})
 	for _, family := range families {
-		if m.selector.Name != "" && family.GetName() != m.selector.Name {
+		if selector.Name != "" && family.GetName() != selector.Name {
 			continue
 		}
 		selected := &dto.MetricFamily{Name: family.Name, Help: family.Help, Type: family.Type}
 		for _, sample := range family.GetMetric() {
 			ls := labelsOf(sample)
 			ls[string(model.MetricNameLabel)] = family.GetName()
-			if matches(m.selector.LabelMatchers, ls) {
+			if matches(selector.LabelMatchers, ls) {
 				delete(ls, string(model.MetricNameLabel))
 				if err := m.checkLabels(seen, ls); err != nil {
 					return nil, err
@@ -77,6 +119,85 @@ func (m mapping) selectMetrics(families map[string]*dto.MetricFamily) ([]prometh
 		metrics = append(metrics, converted...)
 	}
 	return metrics, nil
+}
+
+// selectSum adds the gauge series of every term that carry the same labels, all read from the same scrape.
+// Every term must select exactly the same label sets, with empty labels treated as absent as in Prometheus.
+// The whole mapping is refused otherwise, because dropping the unpaired series as PromQL does would export a
+// plausible total that leaves part of the quantity out.
+// A native series selected by two terms is refused too, since it would be counted twice.
+func (m mapping) selectSum(families map[string]*dto.MetricFamily) ([]prometheus.Metric, error) {
+	var sums map[string]float64
+	var keys map[string]prometheus.Labels
+	counted := make(map[string]struct{})
+	for i, selector := range m.selectors {
+		term := make(map[string]float64)
+		termKeys := make(map[string]prometheus.Labels)
+		seen := make(map[string]struct{})
+		for _, family := range families {
+			if selector.Name != "" && family.GetName() != selector.Name {
+				continue
+			}
+			for _, sample := range family.GetMetric() {
+				ls := labelsOf(sample)
+				ls[string(model.MetricNameLabel)] = family.GetName()
+				if !matches(selector.LabelMatchers, ls) {
+					continue
+				}
+				if err := expectType(m.signal, family, dto.MetricType_GAUGE); err != nil {
+					return nil, err
+				}
+				native := labels.FromMap(ls).String()
+				if _, exists := counted[native]; exists {
+					return nil, fmt.Errorf("signal '%s': native series %s is selected by more than one term", m.signal.Name, native)
+				}
+				counted[native] = struct{}{}
+				delete(ls, string(model.MetricNameLabel))
+				if err := m.checkLabels(seen, ls); err != nil {
+					return nil, err
+				}
+				key := labels.FromMap(ls).String()
+				term[key] = sample.GetGauge().GetValue()
+				termKeys[key] = ls
+			}
+		}
+		if i == 0 {
+			sums, keys = term, termKeys
+			continue
+		}
+		if !sameKeys(sums, term) {
+			return nil, fmt.Errorf("signal '%s': terms '%s' and '%s' do not select the same label sets",
+				m.signal.Name, m.selectors[0], selector)
+		}
+		for key, value := range term {
+			sums[key] += value
+		}
+	}
+	desc := func(ls prometheus.Labels) *prometheus.Desc {
+		return prometheus.NewDesc(m.signal.PrometheusName, m.signal.Description, nil, ls)
+	}
+	metrics := make([]prometheus.Metric, 0, len(sums))
+	for key, value := range sums {
+		metric, err := prometheus.NewConstMetric(desc(keys[key]), prometheus.GaugeValue, value)
+		if err != nil {
+			return nil, fmt.Errorf("building '%s': %w", m.signal.Name, err)
+		}
+		metrics = append(metrics, metric)
+	}
+	return metrics, nil
+}
+
+// sameKeys reports whether two terms selected the same label sets.
+func sameKeys(a, b map[string]float64) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for key := range b {
+		if _, ok := a[key]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // checkLabels rejects series that collide when renamed to the contract metric.

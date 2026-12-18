@@ -169,7 +169,7 @@ func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model stri
 	if !ok {
 		t.Fatalf("profile does not map %q; cannot gate on in-flight requests", runningSignal)
 	}
-	waitForRunning(t, engineScraper, parseSelector(t, runningNative), scrapeTimeout)
+	waitForRunning(t, engineScraper, runningNative, parseMapping(t, runningNative), scrapeTimeout)
 
 	ctx, cancel := context.WithTimeout(t.Context(), scrapeTimeout)
 	defer cancel()
@@ -191,7 +191,10 @@ func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model stri
 		contractName := signal.PrometheusName
 
 		t.Run(signalName, func(t *testing.T) {
-			nativeFam, ok := selectNative(native, parseSelector(t, mapping))
+			nativeFam, ok, err := selectMapping(native, parseMapping(t, mapping))
+			if err != nil {
+				t.Fatalf("evaluate mapping %q: %v", mapping, err)
+			}
 			if !ok {
 				t.Fatalf("engine emitted no series matching %q (did the inference requests reach it?)", mapping)
 			}
@@ -206,7 +209,7 @@ func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model stri
 
 // waitForRunning polls the engine until the series the running mapping selects sum to > 0, so the
 // in-flight request is actually observable before the test scrapes.
-func waitForRunning(t *testing.T, scraper translator.Scraper, selector *parser.VectorSelector, timeout time.Duration) {
+func waitForRunning(t *testing.T, scraper translator.Scraper, mapping string, terms []*parser.VectorSelector, timeout time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
@@ -214,13 +217,13 @@ func waitForRunning(t *testing.T, scraper translator.Scraper, selector *parser.V
 		families, err := scraper.Scrape(ctx)
 		cancel()
 		if err == nil {
-			if fam, ok := selectNative(families, selector); ok && gaugeTotal(fam) > 0 {
+			if fam, ok, err := selectMapping(families, terms); err == nil && ok && gaugeTotal(fam) > 0 {
 				return
 			}
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	t.Fatalf("timed out waiting for %q > 0; no request stayed in-flight", selector)
+	t.Fatalf("timed out waiting for %q > 0; no request stayed in-flight", mapping)
 }
 
 // parseSelector parses a profile mapping as the instant-vector selector the translator accepts.
@@ -235,6 +238,79 @@ func parseSelector(t *testing.T, mapping string) *parser.VectorSelector {
 		t.Fatalf("mapping %q is not an instant-vector selector", mapping)
 	}
 	return selector
+}
+
+// parseMapping parses a profile mapping into the selectors it adds, one selector for a plain mapping.
+// It reads the left-associated chain of + that the translator accepts.
+// Modifiers such as on() or offset are left to the translator, which refuses them when the exporter starts.
+func parseMapping(t *testing.T, mapping string) []*parser.VectorSelector {
+	t.Helper()
+	expr, err := parser.NewParser(parser.Options{}).ParseExpr(mapping)
+	if err != nil {
+		t.Fatalf("parse mapping %q: %v", mapping, err)
+	}
+	var terms []*parser.VectorSelector
+	for {
+		sum, ok := expr.(*parser.BinaryExpr)
+		if !ok || sum.Op != parser.ADD {
+			break
+		}
+		right, ok := sum.RHS.(*parser.VectorSelector)
+		if !ok {
+			t.Fatalf("mapping %q adds a term that is not an instant-vector selector", mapping)
+		}
+		terms = append([]*parser.VectorSelector{right}, terms...)
+		expr = sum.LHS
+	}
+	first, ok := expr.(*parser.VectorSelector)
+	if !ok {
+		t.Fatalf("mapping %q is not an instant-vector selector or a sum of them", mapping)
+	}
+	return append([]*parser.VectorSelector{first}, terms...)
+}
+
+// selectMapping returns the native series a mapping should export.
+// A single selector returns the series it selects unchanged.
+// A sum returns one gauge series per label set, holding the total of the terms' values.
+// It fails when the terms are not all gauges or do not select the same label sets, as the exporter then exports
+// nothing and the comparison would otherwise report a missing metric instead of the reason.
+func selectMapping(families map[string]*dto.MetricFamily, terms []*parser.VectorSelector) (*dto.MetricFamily, bool, error) {
+	if len(terms) == 1 {
+		fam, ok := selectNative(families, terms[0])
+		return fam, ok, nil
+	}
+	var sum map[string]*dto.Metric
+	for i, term := range terms {
+		fam, ok := selectNative(families, term)
+		series := map[string]*dto.Metric{}
+		if ok {
+			if fam.GetType() != dto.MetricType_GAUGE {
+				return nil, false, fmt.Errorf("term %q selects a %s, not a gauge", term, fam.GetType())
+			}
+			series = seriesByLabels(fam)
+		}
+		if i == 0 {
+			sum = series
+			continue
+		}
+		if !assert.ObjectsAreEqual(sortedKeys(sum), sortedKeys(series)) {
+			return nil, false, fmt.Errorf("terms %q and %q select different label sets: %v and %v",
+				terms[0], term, sortedKeys(sum), sortedKeys(series))
+		}
+		for key, m := range series {
+			total := sum[key].GetGauge().GetValue() + m.GetGauge().GetValue()
+			sum[key] = &dto.Metric{Label: sum[key].GetLabel(), Gauge: &dto.Gauge{Value: &total}}
+		}
+	}
+	if len(sum) == 0 {
+		return nil, false, nil
+	}
+	gauge := dto.MetricType_GAUGE
+	fam := &dto.MetricFamily{Type: &gauge}
+	for _, key := range sortedKeys(sum) {
+		fam.Metric = append(fam.Metric, sum[key])
+	}
+	return fam, true, nil
 }
 
 // selectNative returns the native series a mapping selects, so the comparison sees exactly what the exporter

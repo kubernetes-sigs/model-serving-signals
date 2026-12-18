@@ -30,6 +30,7 @@ import (
 
 const (
 	queryRunningSignal  = "gen_ai.server.request.running"
+	queryQueuedSignal   = "gen_ai.server.request.queued"
 	queryDurationSignal = "gen_ai.server.request.duration"
 	queryEngineName     = "test"
 	queryExposition     = `# TYPE engine:requests gauge
@@ -230,6 +231,7 @@ gen_ai_server_request_duration_seconds_count{model_name="tiny"} 3
 func TestNewRejectsInvalidPromQL(t *testing.T) {
 	const wantSelector = "must be an instant-vector selector"
 	const wantCurrentScrape = "time modifiers are unsupported"
+	const wantMatching = "vector matching modifiers are unsupported"
 	tests := []struct{ signal, expression, errorText string }{
 		{queryRunningSignal, "sum(", "parse error"},
 		{queryRunningSignal, `{state=~".*"}`, "non-empty matcher"},
@@ -242,6 +244,20 @@ func TestNewRejectsInvalidPromQL(t *testing.T) {
 		{queryRunningSignal, "engine:requests @ 0", wantCurrentScrape},
 		{queryRunningSignal, "engine:requests @ end()", wantCurrentScrape},
 		{queryDurationSignal, "sum(engine:latency)", wantSelector},
+		{queryRunningSignal, "engine:a * engine:b", wantSelector},
+		{queryRunningSignal, "engine:a or engine:b", wantSelector},
+		{queryRunningSignal, "engine:a + 1", wantSelector},
+		{queryRunningSignal, "engine:a + sum(engine:b)", wantSelector},
+		{queryRunningSignal, "(engine:a + engine:b)", wantSelector},
+		{queryRunningSignal, "engine:a + (engine:b + engine:c)", wantSelector},
+		{queryRunningSignal, "engine:a + on() engine:b", wantMatching},
+		{queryRunningSignal, "engine:a + on(model) engine:b", wantMatching},
+		{queryRunningSignal, "engine:a + ignoring(rank) engine:b", wantMatching},
+		{queryRunningSignal, "engine:a + on(model) group_left engine:b", wantMatching},
+		{queryRunningSignal, "engine:a + ignoring() group_left engine:b", wantMatching},
+		{queryRunningSignal, "engine:a + engine:b offset 5m", wantCurrentScrape},
+		{queryRunningSignal, "engine:a @ 0 + engine:b", wantCurrentScrape},
+		{queryDurationSignal, "engine:a + engine:b", "only gauge signals"},
 	}
 	for _, test := range tests {
 		t.Run(test.expression, func(t *testing.T) {
@@ -249,6 +265,100 @@ func TestNewRejectsInvalidPromQL(t *testing.T) {
 			_, err := New(context.Background(), fakeScraper{}, prof, testScrapeTimeout)
 			require.ErrorContains(t, err, test.errorText)
 			require.ErrorContains(t, err, test.signal)
+		})
+	}
+}
+
+// sumExposition holds gauges that report parts of one quantity per rank, as SGLang's waiting and grammar queues do.
+const sumExposition = `# TYPE engine:queued gauge
+engine:queued{model="a",rank="0",priority=""} 5
+engine:queued{model="a",rank="0",priority="1"} 5
+engine:queued{model="a",rank="1",priority=""} 2
+# TYPE engine:grammar gauge
+engine:grammar{model="a",rank="0",priority=""} 1
+engine:grammar{model="a",rank="1",priority=""} 3
+# TYPE engine:transfer gauge
+engine:transfer{model="a",rank="0"} 4
+engine:transfer{model="a",rank="1"} 0
+# TYPE engine:bootstrap gauge
+engine:bootstrap{model="a",rank="0"} 1
+# TYPE engine:role gauge
+engine:role{model="a",rank="0",role="decode"} 1
+engine:role{model="a",rank="1",role="decode"} 1
+# TYPE engine:counter counter
+engine:counter{model="a",rank="0"} 1
+engine:counter{model="a",rank="1"} 1
+`
+
+func TestCollectSums(t *testing.T) {
+	const queuedHeader = "# HELP gen_ai_server_request_queued [ALPHA] Number of requests admitted by the server but not yet scheduled into a batch.\n" +
+		"# TYPE gen_ai_server_request_queued gauge\n"
+	tests := []struct{ name, expression, samples string }{
+		{
+			name:       "two terms",
+			expression: `engine:queued{priority=""} + engine:grammar`,
+			samples: `gen_ai_server_request_queued{model="a",rank="0"} 6
+gen_ai_server_request_queued{model="a",rank="1"} 5
+`,
+		},
+		{
+			// An empty label is absent, so a term without the label matches a term that selects it as empty.
+			name:       "empty label matches absent label",
+			expression: `engine:queued{priority=""} + engine:grammar + engine:transfer`,
+			samples: `gen_ai_server_request_queued{model="a",rank="0"} 10
+gen_ai_server_request_queued{model="a",rank="1"} 5
+`,
+		},
+		{name: "every term absent", expression: "engine:missing + engine:alsomissing"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			prof := &profile.Profile{Name: queryEngineName, Signals: map[string]string{queryQueuedSignal: test.expression}}
+			c, err := New(context.Background(), fakeScraper{exposition: sumExposition}, prof, testScrapeTimeout)
+			require.NoError(t, err)
+			want := ""
+			if test.samples != "" {
+				want = queuedHeader + test.samples
+			}
+			require.NoError(t, testutil.CollectAndCompare(c, strings.NewReader(want)))
+		})
+	}
+}
+
+// A sum that cannot pair every series with one series of each other term exports nothing for that signal,
+// because a partial sum would be a plausible but wrong queue depth.
+func TestCollectRejectsSums(t *testing.T) {
+	const mismatch = "do not select the same label sets"
+	tests := []struct{ name, expression, errorText string }{
+		{"second term lacks a series", `engine:queued{priority=""} + engine:bootstrap`, mismatch},
+		{"second term has an extra series", `engine:bootstrap + engine:queued{priority=""}`, mismatch},
+		{"second term is absent", "engine:grammar + engine:missing", mismatch},
+		{"first term is absent", "engine:missing + engine:grammar", mismatch},
+		{"extra label", "engine:grammar + engine:role", mismatch},
+		{"breakdown series", "engine:queued + engine:grammar", mismatch},
+		{"non-gauge term", "engine:grammar + engine:counter", "cannot provide"},
+		{"series counted twice", "engine:grammar + engine:grammar", "more than one term"},
+		{"duplicate label set in a term", `{__name__=~"engine:(grammar|transfer)"} + engine:queued{priority=""}`, "duplicate label set"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var logs strings.Builder
+			logger := funcr.New(func(_, message string) { logs.WriteString(message) }, funcr.Options{})
+			prof := &profile.Profile{Name: queryEngineName, Signals: map[string]string{
+				queryQueuedSignal:  test.expression,
+				queryRunningSignal: "engine:transfer",
+			}}
+			c, err := New(context.Background(), fakeScraper{exposition: sumExposition}, prof, testScrapeTimeout, WithLogger(logger))
+			require.NoError(t, err)
+			// The refused sum must not take the other signals down with it.
+			want := `# HELP gen_ai_server_request_running [ALPHA] Number of requests executing forward passes.
+# TYPE gen_ai_server_request_running gauge
+gen_ai_server_request_running{model="a",rank="0"} 4
+gen_ai_server_request_running{model="a",rank="1"} 0
+`
+			require.NoError(t, testutil.CollectAndCompare(c, strings.NewReader(want)))
+			require.Contains(t, logs.String(), test.errorText)
+			require.Contains(t, logs.String(), queryQueuedSignal)
 		})
 	}
 }
