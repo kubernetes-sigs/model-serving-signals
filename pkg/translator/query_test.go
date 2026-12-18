@@ -23,6 +23,7 @@ import (
 
 	"github.com/go-logr/logr/funcr"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/require"
 
 	"sigs.k8s.io/model-serving-signals/pkg/profile"
@@ -251,6 +252,8 @@ func TestNewRejectsInvalidPromQL(t *testing.T) {
 		{queryRunningSignal, "(engine:a + engine:b)", wantSelector},
 		{queryRunningSignal, "engine:a + (engine:b + engine:c)", wantSelector},
 		{queryRunningSignal, "engine:a + on() engine:b", wantMatching},
+		{queryRunningSignal, "engine:a + ignoring() engine:b", wantMatching},
+		{queryRunningSignal, "engine:a + fill(0) engine:b", "fill modifiers"},
 		{queryRunningSignal, "engine:a + on(model) engine:b", wantMatching},
 		{queryRunningSignal, "engine:a + ignoring(rank) engine:b", wantMatching},
 		{queryRunningSignal, "engine:a + on(model) group_left engine:b", wantMatching},
@@ -361,4 +364,31 @@ gen_ai_server_request_running{model="a",rank="1"} 0
 			require.Contains(t, logs.String(), queryQueuedSignal)
 		})
 	}
+}
+
+// familyScraper returns families built by the test, for payloads the text exposition format cannot produce.
+type familyScraper map[string]*dto.MetricFamily
+
+func (f familyScraper) Scrape(context.Context) (map[string]*dto.MetricFamily, error) { return f, nil }
+
+func TestCollectRejectsSumWithoutGaugeData(t *testing.T) {
+	gauge := func(name string, value *dto.Gauge) *dto.MetricFamily {
+		labelName, labelValue, metricType := "rank", "0", dto.MetricType_GAUGE
+		return &dto.MetricFamily{Name: &name, Type: &metricType, Metric: []*dto.Metric{{
+			Label: []*dto.LabelPair{{Name: &labelName, Value: &labelValue}},
+			Gauge: value,
+		}}}
+	}
+	one := 1.0
+	var logs strings.Builder
+	logger := funcr.New(func(_, message string) { logs.WriteString(message) }, funcr.Options{})
+	scraper := familyScraper{
+		"engine:queued":  gauge("engine:queued", &dto.Gauge{Value: &one}),
+		"engine:grammar": gauge("engine:grammar", nil),
+	}
+	prof := &profile.Profile{Name: queryEngineName, Signals: map[string]string{queryQueuedSignal: "engine:queued + engine:grammar"}}
+	c, err := New(context.Background(), scraper, prof, testScrapeTimeout, WithLogger(logger))
+	require.NoError(t, err)
+	require.NoError(t, testutil.CollectAndCompare(c, strings.NewReader("")))
+	require.Contains(t, logs.String(), "without gauge data")
 }

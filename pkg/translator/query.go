@@ -67,9 +67,11 @@ func sumTerms(expr parser.Expr) ([]*parser.VectorSelector, error) {
 		if e.Op != parser.ADD {
 			break
 		}
-		// on(), ignoring(labels) and group modifiers would pair series on a subset of their labels, so a term
-		// with an extra label could be folded into another series instead of being refused.
-		if vm := e.VectorMatching; vm != nil && (vm.On || len(vm.MatchingLabels) > 0 || vm.Card != parser.CardOneToOne) {
+		// on() and ignoring() would pair series on a subset of their labels, so a term with an extra label could be
+		// folded into another series instead of being refused.
+		// The parser leaves MatchingLabels nil only when neither is written, so even an empty ignoring() is refused.
+		// group_left and group_right can only follow on() or ignoring(), so they are refused here too.
+		if vm := e.VectorMatching; vm != nil && vm.MatchingLabels != nil {
 			return nil, errors.New("vector matching modifiers are unsupported because terms match on their full label set")
 		}
 		right, ok := e.RHS.(*parser.VectorSelector)
@@ -146,6 +148,10 @@ func (m mapping) selectSum(families map[string]*dto.MetricFamily) ([]prometheus.
 				}
 				if err := expectType(m.signal, family, dto.MetricType_GAUGE); err != nil {
 					return nil, err
+				}
+				// A nil payload would read as 0 and quietly shrink the total.
+				if sample.GetGauge() == nil {
+					return nil, fmt.Errorf("signal '%s': native metric '%s' has a sample without gauge data", m.signal.Name, family.GetName())
 				}
 				native := labels.FromMap(ls).String()
 				if _, exists := counted[native]; exists {

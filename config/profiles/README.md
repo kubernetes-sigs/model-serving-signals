@@ -33,7 +33,7 @@ signals:
   Every term must be a gauge and select the same label sets; otherwise the exporter logs the mapping and skips the
   signal for that scrape, since PromQL would drop the unpaired series and export a partial total.
   A native series selected by more than one term is refused for the same reason.
-  `on()`, `ignoring()`, group modifiers, parentheses and other operators are rejected at startup.
+  `on()`, `ignoring()` (even with no labels), group modifiers, parentheses and other operators are rejected at startup.
 - Every key must be a signal defined in the contract; unknown fields are rejected.
 - The native instrument type must match the contract signal. The exporter logs and skips mismatches.
 - A contract signal that is left out of `signals` is one the engine does not provide; metrics-exporter skips it.
