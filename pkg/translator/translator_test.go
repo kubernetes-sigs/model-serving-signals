@@ -23,7 +23,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-logr/logr"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/prometheus/otlptranslator"
@@ -136,16 +135,16 @@ var testCounterSignal = &contract.Signal{
 }
 
 func TestCollectCounter(t *testing.T) {
-	m, err := newMapping(testCounterSignal, "vllm:prompt_tokens_total")
+	// New resolves the signals in contract.Signals, so the test counter joins them for this test.
+	contract.Signals[testCounterSignal.Name] = testCounterSignal
+	t.Cleanup(func() { delete(contract.Signals, testCounterSignal.Name) })
+	counterProfile := &profile.Profile{
+		Name:    vllmProfile.Name,
+		Signals: map[string]string{testCounterSignal.Name: "vllm:prompt_tokens_total"},
+	}
+	c, err := New(context.Background(), fakeScraper{exposition: vllmPromptTokensExposition}, counterProfile, testScrapeTimeout)
 	if err != nil {
 		t.Fatal(err)
-	}
-	c := &Collector{
-		ctx:      context.Background(),
-		scraper:  fakeScraper{exposition: vllmPromptTokensExposition},
-		mappings: []mapping{m},
-		timeout:  testScrapeTimeout,
-		logger:   logr.Discard(),
 	}
 	want := `# HELP gen_ai_server_test_tokens_total [ALPHA] Test token counter.
 # TYPE gen_ai_server_test_tokens_total counter
