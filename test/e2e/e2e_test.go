@@ -211,19 +211,33 @@ func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model stri
 // in-flight request is actually observable before the test scrapes.
 func waitForRunning(t *testing.T, scraper translator.Scraper, mapping string, terms []*parser.VectorSelector, timeout time.Duration) {
 	t.Helper()
+	if err := pollRunning(scraper, mapping, terms, timeout); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// pollRunning returns nil once the running mapping reads > 0, or an error at the timeout.
+// The error carries the last scrape or mapping error, so a mapping the exporter refuses is not read as an idle engine.
+func pollRunning(scraper translator.Scraper, mapping string, terms []*parser.VectorSelector, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
+	var lastErr error
 	for time.Now().Before(deadline) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		families, err := scraper.Scrape(ctx)
 		cancel()
-		if err == nil {
-			if fam, ok, err := selectMapping(families, terms); err == nil && ok && gaugeTotal(fam) > 0 {
-				return
-			}
+		if err != nil {
+			lastErr = fmt.Errorf("scrape: %w", err)
+		} else if fam, ok, err := selectMapping(families, terms); err != nil {
+			lastErr = fmt.Errorf("mapping: %w", err)
+		} else if ok && gaugeTotal(fam) > 0 {
+			return nil
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	t.Fatalf("timed out waiting for %q > 0; no request stayed in-flight", mapping)
+	if lastErr != nil {
+		return fmt.Errorf("timed out waiting for %q > 0; last error: %w", mapping, lastErr)
+	}
+	return fmt.Errorf("timed out waiting for %q > 0; no request stayed in-flight", mapping)
 }
 
 // parseSelector parses a profile mapping as the instant-vector selector the translator accepts.
@@ -280,14 +294,11 @@ func selectMapping(families map[string]*dto.MetricFamily, terms []*parser.Vector
 		return fam, ok, nil
 	}
 	var sum map[string]*dto.Metric
+	counted := map[string]bool{}
 	for i, term := range terms {
-		fam, ok := selectNative(families, term)
-		series := map[string]*dto.Metric{}
-		if ok {
-			if fam.GetType() != dto.MetricType_GAUGE {
-				return nil, false, fmt.Errorf("term %q selects a %s, not a gauge", term, fam.GetType())
-			}
-			series = seriesByLabels(fam)
+		series, err := sumTerm(families, term, counted)
+		if err != nil {
+			return nil, false, err
 		}
 		if i == 0 {
 			sum = series
@@ -311,6 +322,45 @@ func selectMapping(families map[string]*dto.MetricFamily, terms []*parser.Vector
 		fam.Metric = append(fam.Metric, sum[key])
 	}
 	return fam, true, nil
+}
+
+// sumTerm returns the gauge series one term of a sum selects, keyed by their non-empty labels.
+// It checks each selected family on its own, since a __name__ regex can select a gauge and a counter at once.
+// A native series another term already selected is refused, as the exporter refuses it, because it would be counted twice.
+// The key quotes label values, so {a="x,b=y"} and {a="x",b="y"} stay apart as they do in the exporter.
+func sumTerm(families map[string]*dto.MetricFamily, term *parser.VectorSelector, counted map[string]bool) (map[string]*dto.Metric, error) {
+	series := map[string]*dto.Metric{}
+	for name, family := range families {
+		for _, m := range family.GetMetric() {
+			ls := map[string]string{model.MetricNameLabel: name}
+			for _, l := range m.GetLabel() {
+				ls[l.GetName()] = l.GetValue()
+			}
+			if !matchesAll(term.LabelMatchers, ls) {
+				continue
+			}
+			if family.GetType() != dto.MetricType_GAUGE {
+				return nil, fmt.Errorf("term %q selects %s, a %s, not a gauge", term, name, family.GetType())
+			}
+			native := labels.FromMap(ls).String()
+			if counted[native] {
+				return nil, fmt.Errorf("native series %s is selected by more than one term", native)
+			}
+			counted[native] = true
+			delete(ls, model.MetricNameLabel)
+			for k, v := range ls {
+				if v == "" {
+					delete(ls, k)
+				}
+			}
+			key := labels.FromMap(ls).String()
+			if _, dup := series[key]; dup {
+				return nil, fmt.Errorf("term %q selects the label set %s twice", term, key)
+			}
+			series[key] = m
+		}
+	}
+	return series, nil
 }
 
 // selectNative returns the native series a mapping selects, so the comparison sees exactly what the exporter

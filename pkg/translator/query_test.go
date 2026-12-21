@@ -261,6 +261,8 @@ func TestNewRejectsInvalidPromQL(t *testing.T) {
 		{queryRunningSignal, "engine:a + engine:b offset 5m", wantCurrentScrape},
 		{queryRunningSignal, "engine:a @ 0 + engine:b", wantCurrentScrape},
 		{queryRunningSignal, "engine:a + engine:b smoothed", wantCurrentScrape},
+		{queryRunningSignal, "engine:a + engine:b offset step()", wantCurrentScrape},
+		{queryRunningSignal, "sum(engine:a) + engine:b", "instant-vector selector, or a sum"},
 		{queryRunningSignal, "engine:a anchored + engine:b", wantCurrentScrape},
 		{queryRunningSignal, "engine:requests smoothed", wantCurrentScrape},
 		{queryDurationSignal, "engine:a + engine:b", "only gauge signals"},
@@ -296,6 +298,9 @@ engine:counter{model="a",rank="0"} 1
 engine:counter{model="a",rank="1"} 1
 `
 
+// queuedPlusGrammar adds every queued series to the grammar queue.
+const queuedPlusGrammar = "engine:queued + engine:grammar"
+
 func TestCollectSums(t *testing.T) {
 	const queuedHeader = "# HELP gen_ai_server_request_queued [ALPHA] Number of requests admitted by the server but not yet scheduled into a batch.\n" +
 		"# TYPE gen_ai_server_request_queued gauge\n"
@@ -315,18 +320,30 @@ gen_ai_server_request_queued{model="a",rank="1"} 5
 gen_ai_server_request_queued{model="a",rank="1"} 5
 `,
 		},
+		{
+			// A literal zero offset is the current scrape, the same as no offset, so it is accepted as for one selector.
+			name:       "zero offset",
+			expression: `engine:queued{priority=""} + engine:grammar offset 0`,
+			samples: `gen_ai_server_request_queued{model="a",rank="0"} 6
+gen_ai_server_request_queued{model="a",rank="1"} 5
+`,
+		},
 		{name: "every term absent", expression: "engine:missing + engine:alsomissing"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
+			var logs strings.Builder
+			logger := funcr.New(func(_, message string) { logs.WriteString(message) }, funcr.Options{})
 			prof := &profile.Profile{Name: queryEngineName, Signals: map[string]string{queryQueuedSignal: test.expression}}
-			c, err := New(context.Background(), fakeScraper{exposition: sumExposition}, prof, testScrapeTimeout)
+			c, err := New(context.Background(), fakeScraper{exposition: sumExposition}, prof, testScrapeTimeout, WithLogger(logger))
 			require.NoError(t, err)
 			want := ""
 			if test.samples != "" {
 				want = queuedHeader + test.samples
 			}
 			require.NoError(t, testutil.CollectAndCompare(c, strings.NewReader(want)))
+			// A sum with no series is an empty result, not an error.
+			require.Empty(t, logs.String())
 		})
 	}
 }
@@ -341,7 +358,7 @@ func TestCollectRejectsSums(t *testing.T) {
 		{"second term is absent", "engine:grammar + engine:missing", mismatch},
 		{"first term is absent", "engine:missing + engine:grammar", mismatch},
 		{"extra label", "engine:grammar + engine:role", mismatch},
-		{"breakdown series", "engine:queued + engine:grammar", mismatch},
+		{"breakdown series", queuedPlusGrammar, mismatch},
 		{"non-gauge term", "engine:grammar + engine:counter", "cannot provide"},
 		{"series counted twice", "engine:grammar + engine:grammar", "more than one term"},
 		{"duplicate label set in a term", `{__name__=~"engine:(grammar|transfer)"} + engine:queued{priority=""}`, "duplicate label set"},
@@ -389,9 +406,39 @@ func TestCollectRejectsSumWithoutGaugeData(t *testing.T) {
 		"engine:queued":  gauge("engine:queued", &dto.Gauge{Value: &one}),
 		"engine:grammar": gauge("engine:grammar", nil),
 	}
-	prof := &profile.Profile{Name: queryEngineName, Signals: map[string]string{queryQueuedSignal: "engine:queued + engine:grammar"}}
+	prof := &profile.Profile{Name: queryEngineName, Signals: map[string]string{queryQueuedSignal: queuedPlusGrammar}}
 	c, err := New(context.Background(), scraper, prof, testScrapeTimeout, WithLogger(logger))
 	require.NoError(t, err)
 	require.NoError(t, testutil.CollectAndCompare(c, strings.NewReader("")))
 	require.Contains(t, logs.String(), "without gauge data")
+}
+
+func TestCollectRejectsSumThatCannotBuild(t *testing.T) {
+	gauge := func(name, rank string, value float64) *dto.MetricFamily {
+		labelName, metricType := "rank", dto.MetricType_GAUGE
+		return &dto.MetricFamily{Name: &name, Type: &metricType, Metric: []*dto.Metric{{
+			Label: []*dto.LabelPair{{Name: &labelName, Value: &rank}},
+			Gauge: &dto.Gauge{Value: &value},
+		}}}
+	}
+	var logs strings.Builder
+	logger := funcr.New(func(_, message string) { logs.WriteString(message) }, funcr.Options{})
+	// A label value that is not valid UTF-8 passes the term checks, and the metric built from the total is refused.
+	scraper := familyScraper{
+		"engine:queued":   gauge("engine:queued", "\xff", 1),
+		"engine:grammar":  gauge("engine:grammar", "\xff", 2),
+		"engine:requests": gauge("engine:requests", "0", 4),
+	}
+	prof := &profile.Profile{Name: queryEngineName, Signals: map[string]string{
+		queryQueuedSignal:  queuedPlusGrammar,
+		queryRunningSignal: "engine:requests",
+	}}
+	c, err := New(context.Background(), scraper, prof, testScrapeTimeout, WithLogger(logger))
+	require.NoError(t, err)
+	want := `# HELP gen_ai_server_request_running [ALPHA] Number of requests executing forward passes.
+# TYPE gen_ai_server_request_running gauge
+gen_ai_server_request_running{rank="0"} 4
+`
+	require.NoError(t, testutil.CollectAndCompare(c, strings.NewReader(want)))
+	require.Contains(t, logs.String(), "building '"+queryQueuedSignal+"'")
 }

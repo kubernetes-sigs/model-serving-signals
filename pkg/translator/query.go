@@ -138,10 +138,8 @@ func (m mapping) selectSum(families map[string]*dto.MetricFamily) ([]prometheus.
 		term := make(map[string]float64)
 		termKeys := make(map[string]prometheus.Labels)
 		seen := make(map[string]struct{})
+		// The parser turns a metric name into a __name__ matcher, so matches() alone picks the families.
 		for _, family := range families {
-			if selector.Name != "" && family.GetName() != selector.Name {
-				continue
-			}
 			for _, sample := range family.GetMetric() {
 				ls := labelsOf(sample)
 				ls[string(model.MetricNameLabel)] = family.GetName()

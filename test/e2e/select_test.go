@@ -17,9 +17,12 @@ limitations under the License.
 package e2e
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
 
+	dto "github.com/prometheus/client_model/go"
 	"github.com/prometheus/common/expfmt"
 	"github.com/prometheus/common/model"
 	"github.com/stretchr/testify/assert"
@@ -107,10 +110,51 @@ sglang:num_requests_total{model_name="test",tp_rank="1",priority=""} 1
 		assert.Error(t, err, mapping)
 	}
 
+	// The exporter keeps these label sets apart, so a comma inside a value must not make them one series.
+	collide, err := textParser.TextToMetricFamilies(strings.NewReader(
+		`# TYPE engine:a gauge
+engine:a{a="x,b=y"} 1
+# TYPE engine:b gauge
+engine:b{a="x",b="y"} 2
+`))
+	require.NoError(t, err)
+	_, _, err = selectMapping(collide, parseMapping(t, "engine:a + engine:b"))
+	assert.ErrorContains(t, err, "different label sets")
+
+	// A series counted by two terms, and a regex that selects a gauge and a counter, are refused as in the exporter.
+	for _, mapping := range []string{
+		"sglang:num_grammar_queue_reqs + sglang:num_grammar_queue_reqs",
+		`sglang:num_queue_reqs{priority=""} + {__name__=~"sglang:num_grammar_queue_reqs|sglang:num_requests_total"}`,
+		`{__name__=~"sglang:num_requests_total|sglang:num_grammar_queue_reqs"} + sglang:num_queue_reqs{priority=""}`,
+	} {
+		_, _, err := selectMapping(families, parseMapping(t, mapping))
+		assert.Error(t, err, mapping)
+	}
+
 	// A single selector keeps the exact family selectNative returns, histograms included.
 	single, ok, err := selectMapping(families, parseMapping(t, `sglang:num_queue_reqs{priority=""}`))
 	require.NoError(t, err)
 	require.True(t, ok)
 	want, _ := selectNative(families, parseSelector(t, `sglang:num_queue_reqs{priority=""}`))
 	assert.Equal(t, want, single)
+}
+
+// staticScraper returns the same families on every scrape.
+type staticScraper map[string]*dto.MetricFamily
+
+func (s staticScraper) Scrape(context.Context) (map[string]*dto.MetricFamily, error) { return s, nil }
+
+// TestPollRunningReportsMappingError pins that a refused mapping is named at the timeout, not read as an idle engine.
+func TestPollRunningReportsMappingError(t *testing.T) {
+	textParser := expfmt.NewTextParser(model.UTF8Validation)
+	families, err := textParser.TextToMetricFamilies(strings.NewReader(
+		`# TYPE engine:a gauge
+engine:a{rank="0"} 1
+# TYPE engine:b gauge
+engine:b{rank="1"} 1
+`))
+	require.NoError(t, err)
+	err = pollRunning(staticScraper(families), "engine:a + engine:b", parseMapping(t, "engine:a + engine:b"), 300*time.Millisecond)
+	require.ErrorContains(t, err, "last error: mapping:")
+	require.NoError(t, pollRunning(staticScraper(families), "engine:a", parseMapping(t, "engine:a"), time.Second))
 }
