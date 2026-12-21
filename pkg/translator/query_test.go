@@ -400,17 +400,21 @@ func TestCollectRejectsSumWithoutGaugeData(t *testing.T) {
 		}}}
 	}
 	one := 1.0
-	var logs strings.Builder
-	logger := funcr.New(func(_, message string) { logs.WriteString(message) }, funcr.Options{})
-	scraper := familyScraper{
-		"engine:queued":  gauge("engine:queued", &dto.Gauge{Value: &one}),
-		"engine:grammar": gauge("engine:grammar", nil),
+	for name, grammar := range map[string]*dto.Gauge{"no payload": nil, "no value": {}} {
+		t.Run(name, func(t *testing.T) {
+			var logs strings.Builder
+			logger := funcr.New(func(_, message string) { logs.WriteString(message) }, funcr.Options{})
+			scraper := familyScraper{
+				"engine:queued":  gauge("engine:queued", &dto.Gauge{Value: &one}),
+				"engine:grammar": gauge("engine:grammar", grammar),
+			}
+			prof := &profile.Profile{Name: queryEngineName, Signals: map[string]string{queryQueuedSignal: queuedPlusGrammar}}
+			c, err := New(context.Background(), scraper, prof, testScrapeTimeout, WithLogger(logger))
+			require.NoError(t, err)
+			require.NoError(t, testutil.CollectAndCompare(c, strings.NewReader("")))
+			require.Contains(t, logs.String(), "without gauge data")
+		})
 	}
-	prof := &profile.Profile{Name: queryEngineName, Signals: map[string]string{queryQueuedSignal: queuedPlusGrammar}}
-	c, err := New(context.Background(), scraper, prof, testScrapeTimeout, WithLogger(logger))
-	require.NoError(t, err)
-	require.NoError(t, testutil.CollectAndCompare(c, strings.NewReader("")))
-	require.Contains(t, logs.String(), "without gauge data")
 }
 
 func TestCollectRejectsSumThatCannotBuild(t *testing.T) {
@@ -441,4 +445,33 @@ gen_ai_server_request_running{rank="0"} 4
 `
 	require.NoError(t, testutil.CollectAndCompare(c, strings.NewReader(want)))
 	require.Contains(t, logs.String(), "building '"+queryQueuedSignal+"'")
+}
+
+func TestCollectSumKeepsQuotedLabelSetsApartAndAddsInOrder(t *testing.T) {
+	exposition := `# TYPE engine:a gauge
+engine:a{a="x,b=y"} 1
+# TYPE engine:b gauge
+engine:b{a="x",b="y"} 2
+# TYPE engine:big gauge
+engine:big{rank="0"} 1e16
+# TYPE engine:negative gauge
+engine:negative{rank="0"} -1e16
+# TYPE engine:one gauge
+engine:one{rank="0"} 1
+`
+	var logs strings.Builder
+	logger := funcr.New(func(_, message string) { logs.WriteString(message) }, funcr.Options{})
+	prof := &profile.Profile{Name: queryEngineName, Signals: map[string]string{
+		queryQueuedSignal: "engine:a + engine:b",
+		// Adding left to right gives 1; any other order loses the 1 to rounding.
+		queryRunningSignal: "engine:big + engine:negative + engine:one",
+	}}
+	c, err := New(context.Background(), fakeScraper{exposition: exposition}, prof, testScrapeTimeout, WithLogger(logger))
+	require.NoError(t, err)
+	want := `# HELP gen_ai_server_request_running [ALPHA] Number of requests executing forward passes.
+# TYPE gen_ai_server_request_running gauge
+gen_ai_server_request_running{rank="0"} 1
+`
+	require.NoError(t, testutil.CollectAndCompare(c, strings.NewReader(want)))
+	require.Contains(t, logs.String(), "do not select the same label sets")
 }

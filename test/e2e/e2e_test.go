@@ -211,28 +211,46 @@ func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model stri
 // in-flight request is actually observable before the test scrapes.
 func waitForRunning(t *testing.T, scraper translator.Scraper, mapping string, terms []*parser.VectorSelector, timeout time.Duration) {
 	t.Helper()
-	if err := pollRunning(scraper, mapping, terms, timeout); err != nil {
+	if err := pollRunning(scraper, mapping, terms, timeout, t.Logf); err != nil {
 		t.Fatal(err)
 	}
 }
 
 // pollRunning returns nil once the running mapping reads > 0, or an error at the timeout.
-// The error carries the last scrape or mapping error, so a mapping the exporter refuses is not read as an idle engine.
-func pollRunning(scraper translator.Scraper, mapping string, terms []*parser.VectorSelector, timeout time.Duration) error {
+// The error carries the error of the last attempt, so a mapping the exporter refuses is not read as an idle engine.
+// A later clean scrape clears it, so a recovered failure is not blamed for an idle engine.
+// logf reports the latest state about once a second while it waits.
+func pollRunning(scraper translator.Scraper, mapping string, terms []*parser.VectorSelector, timeout time.Duration,
+	logf func(string, ...any)) error {
 	deadline := time.Now().Add(timeout)
+	nextLog := time.Now().Add(time.Second)
 	var lastErr error
-	for time.Now().Before(deadline) {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	for {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			break
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), min(time.Second, remaining))
 		families, err := scraper.Scrape(ctx)
 		cancel()
+		state := "running is 0"
 		if err != nil {
 			lastErr = fmt.Errorf("scrape: %w", err)
 		} else if fam, ok, err := selectMapping(families, terms); err != nil {
 			lastErr = fmt.Errorf("mapping: %w", err)
 		} else if ok && gaugeTotal(fam) > 0 {
 			return nil
+		} else {
+			lastErr = nil
 		}
-		time.Sleep(100 * time.Millisecond)
+		if lastErr != nil {
+			state = lastErr.Error()
+		}
+		if time.Now().After(nextLog) {
+			logf("waiting for %q > 0: %s", mapping, state)
+			nextLog = time.Now().Add(time.Second)
+		}
+		time.Sleep(min(100*time.Millisecond, time.Until(deadline)))
 	}
 	if lastErr != nil {
 		return fmt.Errorf("timed out waiting for %q > 0; last error: %w", mapping, lastErr)
@@ -327,7 +345,6 @@ func selectMapping(families map[string]*dto.MetricFamily, terms []*parser.Vector
 // sumTerm returns the gauge series one term of a sum selects, keyed by their non-empty labels.
 // It checks each selected family on its own, since a __name__ regex can select a gauge and a counter at once.
 // A native series another term already selected is refused, as the exporter refuses it, because it would be counted twice.
-// The key quotes label values, so {a="x,b=y"} and {a="x",b="y"} stay apart as they do in the exporter.
 func sumTerm(families map[string]*dto.MetricFamily, term *parser.VectorSelector, counted map[string]bool) (map[string]*dto.Metric, error) {
 	series := map[string]*dto.Metric{}
 	for name, family := range families {
@@ -342,18 +359,16 @@ func sumTerm(families map[string]*dto.MetricFamily, term *parser.VectorSelector,
 			if family.GetType() != dto.MetricType_GAUGE {
 				return nil, fmt.Errorf("term %q selects %s, a %s, not a gauge", term, name, family.GetType())
 			}
+			// The exporter refuses a sample without a gauge value, which would otherwise read as 0.
+			if g := m.GetGauge(); g == nil || g.Value == nil {
+				return nil, fmt.Errorf("term %q selects a %s sample without a gauge value", term, name)
+			}
 			native := labels.FromMap(ls).String()
 			if counted[native] {
 				return nil, fmt.Errorf("native series %s is selected by more than one term", native)
 			}
 			counted[native] = true
-			delete(ls, model.MetricNameLabel)
-			for k, v := range ls {
-				if v == "" {
-					delete(ls, k)
-				}
-			}
-			key := labels.FromMap(ls).String()
+			key := labelKey(m)
 			if _, dup := series[key]; dup {
 				return nil, fmt.Errorf("term %q selects the label set %s twice", term, key)
 			}
@@ -563,23 +578,26 @@ func compareSeries(t *testing.T, signal *contract.Signal, labels string, native,
 	}
 }
 
-// seriesByLabels indexes a family's series by a sorted, stringified label set
-// so two families can be compared regardless of series order.
-// Empty-valued labels are skipped because Prometheus treats them as absent and the exporter drops them.
+// seriesByLabels indexes a family's series by their label set so two families can be compared regardless of
+// series order.
 func seriesByLabels(fam *dto.MetricFamily) map[string]*dto.Metric {
 	series := make(map[string]*dto.Metric, len(fam.GetMetric()))
 	for _, m := range fam.GetMetric() {
-		pairs := make([]string, 0, len(m.GetLabel()))
-		for _, l := range m.GetLabel() {
-			if l.GetValue() == "" {
-				continue
-			}
-			pairs = append(pairs, l.GetName()+"="+l.GetValue())
-		}
-		sort.Strings(pairs)
-		series[strings.Join(pairs, ",")] = m
+		series[labelKey(m)] = m
 	}
 	return series
+}
+
+// labelKey renders a series' label set with quoted values, so {a="x,b=y"} and {a="x",b="y"} stay apart.
+// Empty-valued labels are skipped because Prometheus treats them as absent and the exporter drops them.
+func labelKey(m *dto.Metric) string {
+	ls := make(map[string]string, len(m.GetLabel()))
+	for _, l := range m.GetLabel() {
+		if l.GetValue() != "" {
+			ls[l.GetName()] = l.GetValue()
+		}
+	}
+	return labels.FromMap(ls).String()
 }
 
 func sortedKeys(m map[string]*dto.Metric) []string {

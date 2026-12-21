@@ -18,6 +18,8 @@ package e2e
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -43,7 +45,7 @@ sglang:num_queue_reqs{model_name="test"} 2
 	require.NoError(t, err)
 
 	// The empty priority label must not appear in the comparison key, because the exporter drops it.
-	const totalKey = "model_name=test"
+	const totalKey = `{model_name="test"}`
 	tests := []struct {
 		mapping string
 		total   float64
@@ -51,7 +53,7 @@ sglang:num_queue_reqs{model_name="test"} 2
 	}{
 		{mapping: `sglang:num_running_reqs{priority=""}`, total: 4, keys: []string{totalKey}},
 		{mapping: `sglang:num_queue_reqs{priority=""}`, total: 2, keys: []string{totalKey}},
-		{mapping: `sglang:num_running_reqs{priority="1"}`, total: 3, keys: []string{"model_name=test,priority=1"}},
+		{mapping: `sglang:num_running_reqs{priority="1"}`, total: 3, keys: []string{`{model_name="test", priority="1"}`}},
 		{mapping: "sglang:num_queue_reqs", total: 2, keys: []string{totalKey}},
 	}
 	for _, test := range tests {
@@ -90,9 +92,10 @@ sglang:num_requests_total{model_name="test",tp_rank="1",priority=""} 1
 	require.NoError(t, err)
 	require.True(t, ok)
 	series := seriesByLabels(fam)
-	assert.Equal(t, []string{"model_name=test,tp_rank=0", "model_name=test,tp_rank=1"}, sortedKeys(series))
-	assert.InDelta(t, 5, series["model_name=test,tp_rank=0"].GetGauge().GetValue(), 0)
-	assert.InDelta(t, 1, series["model_name=test,tp_rank=1"].GetGauge().GetValue(), 0)
+	rank0, rank1 := `{model_name="test", tp_rank="0"}`, `{model_name="test", tp_rank="1"}`
+	assert.Equal(t, []string{rank0, rank1}, sortedKeys(series))
+	assert.InDelta(t, 5, series[rank0].GetGauge().GetValue(), 0)
+	assert.InDelta(t, 1, series[rank1].GetGauge().GetValue(), 0)
 
 	_, ok, err = selectMapping(families, parseMapping(t, "sglang:missing + sglang:alsomissing"))
 	require.NoError(t, err)
@@ -121,6 +124,27 @@ engine:b{a="x",b="y"} 2
 	_, _, err = selectMapping(collide, parseMapping(t, "engine:a + engine:b"))
 	assert.ErrorContains(t, err, "different label sets")
 
+	// The final comparison keeps the two label sets apart too, so losing one of them is caught.
+	both, err := textParser.TextToMetricFamilies(strings.NewReader(
+		`# TYPE engine:a gauge
+engine:a{a="x,b=y"} 1
+engine:a{a="x",b="y"} 2
+`))
+	require.NoError(t, err)
+	assert.Len(t, seriesByLabels(both["engine:a"]), 2)
+
+	// A gauge sample without a value is refused rather than read as 0.
+	name, rank, gaugeType, one := "engine:novalue", "0", dto.MetricType_GAUGE, 1.0
+	rankName := "rank"
+	noValue := map[string]*dto.MetricFamily{
+		"engine:value": {Name: strPtr("engine:value"), Type: &gaugeType, Metric: []*dto.Metric{{
+			Label: []*dto.LabelPair{{Name: &rankName, Value: &rank}}, Gauge: &dto.Gauge{Value: &one}}}},
+		name: {Name: &name, Type: &gaugeType, Metric: []*dto.Metric{{
+			Label: []*dto.LabelPair{{Name: &rankName, Value: &rank}}, Gauge: &dto.Gauge{}}}},
+	}
+	_, _, err = selectMapping(noValue, parseMapping(t, "engine:value + engine:novalue"))
+	assert.ErrorContains(t, err, "without a gauge value")
+
 	// A series counted by two terms, and a regex that selects a gauge and a counter, are refused as in the exporter.
 	for _, mapping := range []string{
 		"sglang:num_grammar_queue_reqs + sglang:num_grammar_queue_reqs",
@@ -144,17 +168,53 @@ type staticScraper map[string]*dto.MetricFamily
 
 func (s staticScraper) Scrape(context.Context) (map[string]*dto.MetricFamily, error) { return s, nil }
 
-// TestPollRunningReportsMappingError pins that a refused mapping is named at the timeout, not read as an idle engine.
-func TestPollRunningReportsMappingError(t *testing.T) {
+// flakyScraper fails its first scrapes and then returns families.
+type flakyScraper struct {
+	failures int
+	families map[string]*dto.MetricFamily
+}
+
+func (f *flakyScraper) Scrape(context.Context) (map[string]*dto.MetricFamily, error) {
+	if f.failures > 0 {
+		f.failures--
+		return nil, errors.New("connection refused")
+	}
+	return f.families, nil
+}
+
+func strPtr(s string) *string { return &s }
+
+// TestPollRunning pins what the running gate reports, so a refused mapping is not read as an idle engine.
+func TestPollRunning(t *testing.T) {
 	textParser := expfmt.NewTextParser(model.UTF8Validation)
 	families, err := textParser.TextToMetricFamilies(strings.NewReader(
 		`# TYPE engine:a gauge
-engine:a{rank="0"} 1
+engine:a{rank="0"} 0
+engine:a{rank="1"} 0
 # TYPE engine:b gauge
+engine:b{rank="0"} 0
 engine:b{rank="1"} 1
+# TYPE engine:c gauge
+engine:c{rank="2"} 1
+# TYPE engine:idle gauge
+engine:idle{rank="0"} 0
 `))
 	require.NoError(t, err)
-	err = pollRunning(staticScraper(families), "engine:a + engine:b", parseMapping(t, "engine:a + engine:b"), 300*time.Millisecond)
+	var logs []string
+	logf := func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) }
+	const wait = 1200 * time.Millisecond
+
+	// Only the sum of the two terms is above zero.
+	require.NoError(t, pollRunning(staticScraper(families), "engine:a + engine:b", parseMapping(t, "engine:a + engine:b"), wait, logf))
+
+	err = pollRunning(staticScraper(families), "engine:a + engine:c", parseMapping(t, "engine:a + engine:c"), wait, logf)
 	require.ErrorContains(t, err, "last error: mapping:")
-	require.NoError(t, pollRunning(staticScraper(families), "engine:a", parseMapping(t, "engine:a"), time.Second))
+	require.NotEmpty(t, logs, "the wait must report progress before it times out")
+
+	err = pollRunning(&flakyScraper{failures: 1000, families: families}, "engine:idle", parseMapping(t, "engine:idle"), wait, logf)
+	require.ErrorContains(t, err, "last error: scrape:")
+
+	// A failure that later clears must not be reported as the reason for an idle engine.
+	err = pollRunning(&flakyScraper{failures: 1, families: families}, "engine:idle", parseMapping(t, "engine:idle"), wait, logf)
+	require.ErrorContains(t, err, "no request stayed in-flight")
 }

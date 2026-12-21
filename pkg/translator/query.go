@@ -138,8 +138,11 @@ func (m mapping) selectSum(families map[string]*dto.MetricFamily) ([]prometheus.
 		term := make(map[string]float64)
 		termKeys := make(map[string]prometheus.Labels)
 		seen := make(map[string]struct{})
-		// The parser turns a metric name into a __name__ matcher, so matches() alone picks the families.
 		for _, family := range families {
+			// Skipping other families early saves building label maps for every sample of a large scrape.
+			if selector.Name != "" && family.GetName() != selector.Name {
+				continue
+			}
 			for _, sample := range family.GetMetric() {
 				ls := labelsOf(sample)
 				ls[string(model.MetricNameLabel)] = family.GetName()
@@ -149,8 +152,8 @@ func (m mapping) selectSum(families map[string]*dto.MetricFamily) ([]prometheus.
 				if err := expectType(m.signal, family, dto.MetricType_GAUGE); err != nil {
 					return nil, err
 				}
-				// A nil payload would read as 0 and quietly shrink the total.
-				if sample.GetGauge() == nil {
+				// A missing payload or value would read as 0 and quietly shrink the total.
+				if g := sample.GetGauge(); g == nil || g.Value == nil {
 					return nil, fmt.Errorf("signal '%s': native metric '%s' has a sample without gauge data", m.signal.Name, family.GetName())
 				}
 				native := labels.FromMap(ls).String()
