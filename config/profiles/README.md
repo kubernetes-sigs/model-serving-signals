@@ -28,6 +28,9 @@ signals:
 - `signals` maps contract signal names to PromQL instant-vector selectors, e.g. `engine:requests{state="running"}`.
   Selectors filter samples from the current scrape. Bare metric names select all samples in that family.
   Histogram selectors preserve the native buckets, count, and sum.
+  Time modifiers (`offset`, `@`) and the `smoothed` and `anchored` modifiers are rejected at startup, because a
+  single scrape has no samples around the evaluation time.
+  A profile that used `smoothed` or `anchored` on a plain selector must drop the modifier, which gives the same value.
 - A gauge signal can also map to a sum of selectors, e.g. `engine:queued{priority=""} + engine:grammar_queued`.
   Series from the same scrape are added when they carry the same labels, with empty labels treated as absent.
   Every term must be a gauge and select the same label sets; otherwise the exporter logs the mapping and skips the

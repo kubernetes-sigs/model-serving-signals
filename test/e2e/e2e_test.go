@@ -191,21 +191,37 @@ func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model stri
 		contractName := signal.PrometheusName
 
 		t.Run(signalName, func(t *testing.T) {
-			nativeFam, ok, err := selectMapping(native, parseMapping(t, mapping))
-			if err != nil {
-				t.Fatalf("evaluate mapping %q: %v", mapping, err)
-			}
-			if !ok {
-				t.Fatalf("engine emitted no series matching %q (did the inference requests reach it?)", mapping)
-			}
-			contractFam, ok := emitted[contractName]
-			if !ok {
-				t.Fatalf("exporter did not emit contract metric %q", contractName)
-			}
-			compareFamilies(t, signal, nativeFam, contractFam)
+			checkSignal(t, signal, mapping, native, emitted[contractName])
 		})
 	}
 }
+
+// checkSignal compares what the exporter emitted for one signal against the native series its mapping selects.
+func checkSignal(t reporter, signal *contract.Signal, mapping string, native map[string]*dto.MetricFamily, emitted *dto.MetricFamily) {
+	t.Helper()
+	terms, err := mappingTerms(mapping)
+	if err != nil {
+		t.Fatalf("%v", err)
+		return
+	}
+	nativeFam, ok, err := selectMapping(native, terms)
+	if err != nil {
+		t.Fatalf("evaluate mapping %q: %v", mapping, err)
+		return
+	}
+	if !ok {
+		t.Fatalf("engine emitted no series matching %q (did the inference requests reach it?)", mapping)
+		return
+	}
+	if emitted == nil {
+		t.Fatalf("exporter did not emit contract metric %q", signal.PrometheusName)
+		return
+	}
+	compareFamilies(t, signal, nativeFam, emitted)
+}
+
+// runningPollInterval spaces the running-gate attempts.
+const runningPollInterval = 100 * time.Millisecond
 
 // waitForRunning polls the engine until the series the running mapping selects sum to > 0, so the
 // in-flight request is actually observable before the test scrapes.
@@ -219,11 +235,13 @@ func waitForRunning(t *testing.T, scraper translator.Scraper, mapping string, te
 // pollRunning returns nil once the running mapping reads > 0, or an error at the timeout.
 // The error carries the error of the last attempt, so a mapping the exporter refuses is not read as an idle engine.
 // A later clean scrape clears it, so a recovered failure is not blamed for an idle engine.
-// logf reports the latest state about once a second while it waits.
+// logf reports the latest state after the first attempt and then about once a second.
+// Each attempt is bounded by the remaining time, and attempts are spaced by runningPollInterval.
 func pollRunning(scraper translator.Scraper, mapping string, terms []*parser.VectorSelector, timeout time.Duration,
 	logf func(string, ...any)) error {
 	deadline := time.Now().Add(timeout)
-	nextLog := time.Now().Add(time.Second)
+	// The first attempt is reported at once, so a wait that never succeeds says why before it times out.
+	nextLog := time.Now()
 	var lastErr error
 	for {
 		remaining := time.Until(deadline)
@@ -246,11 +264,11 @@ func pollRunning(scraper translator.Scraper, mapping string, terms []*parser.Vec
 		if lastErr != nil {
 			state = lastErr.Error()
 		}
-		if time.Now().After(nextLog) {
+		if !time.Now().Before(nextLog) {
 			logf("waiting for %q > 0: %s", mapping, state)
 			nextLog = time.Now().Add(time.Second)
 		}
-		time.Sleep(min(100*time.Millisecond, time.Until(deadline)))
+		time.Sleep(min(runningPollInterval, time.Until(deadline)))
 	}
 	if lastErr != nil {
 		return fmt.Errorf("timed out waiting for %q > 0; last error: %w", mapping, lastErr)
@@ -277,9 +295,18 @@ func parseSelector(t *testing.T, mapping string) *parser.VectorSelector {
 // Modifiers such as on() or offset are left to the translator, which refuses them when the exporter starts.
 func parseMapping(t *testing.T, mapping string) []*parser.VectorSelector {
 	t.Helper()
+	terms, err := mappingTerms(mapping)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return terms
+}
+
+// mappingTerms returns the selectors of a mapping in expression order.
+func mappingTerms(mapping string) ([]*parser.VectorSelector, error) {
 	expr, err := parser.NewParser(parser.Options{}).ParseExpr(mapping)
 	if err != nil {
-		t.Fatalf("parse mapping %q: %v", mapping, err)
+		return nil, fmt.Errorf("parse mapping %q: %w", mapping, err)
 	}
 	var terms []*parser.VectorSelector
 	for {
@@ -289,16 +316,16 @@ func parseMapping(t *testing.T, mapping string) []*parser.VectorSelector {
 		}
 		right, ok := sum.RHS.(*parser.VectorSelector)
 		if !ok {
-			t.Fatalf("mapping %q adds a term that is not an instant-vector selector", mapping)
+			return nil, fmt.Errorf("mapping %q adds a term that is not an instant-vector selector", mapping)
 		}
 		terms = append([]*parser.VectorSelector{right}, terms...)
 		expr = sum.LHS
 	}
 	first, ok := expr.(*parser.VectorSelector)
 	if !ok {
-		t.Fatalf("mapping %q is not an instant-vector selector or a sum of them", mapping)
+		return nil, fmt.Errorf("mapping %q is not an instant-vector selector or a sum of them", mapping)
 	}
-	return append([]*parser.VectorSelector{first}, terms...)
+	return append([]*parser.VectorSelector{first}, terms...), nil
 }
 
 // selectMapping returns the native series a mapping should export.
@@ -547,7 +574,7 @@ func inferenceReadyAttempt(
 // have a counterpart. Engines may split one metric into several series (for
 // example SGLang's is_streaming label), so series are compared one by one
 // rather than assuming a single series per family.
-func compareFamilies(t *testing.T, signal *contract.Signal, native, emitted *dto.MetricFamily) {
+func compareFamilies(t reporter, signal *contract.Signal, native, emitted *dto.MetricFamily) {
 	t.Helper()
 	n, e := seriesByLabels(native), seriesByLabels(emitted)
 	if !assert.ElementsMatch(t, sortedKeys(n), sortedKeys(e), "label sets differ between native and exporter") {
@@ -558,20 +585,27 @@ func compareFamilies(t *testing.T, signal *contract.Signal, native, emitted *dto
 	}
 }
 
+// reporter is the part of testing.T the comparison uses, so its verdicts can be tested without a cluster.
+type reporter interface {
+	Helper()
+	Errorf(format string, args ...any)
+	Fatalf(format string, args ...any)
+}
+
 // compareSeries asserts one emitted series equals its native counterpart,
 // dispatching on the contract signal's instrument type.
-func compareSeries(t *testing.T, signal *contract.Signal, labels string, native, emitted *dto.Metric) {
+func compareSeries(t reporter, signal *contract.Signal, labels string, native, emitted *dto.Metric) {
 	t.Helper()
 	switch signal.MetricTypeName {
 	case "gauge":
-		assertEqual(t, fmt.Sprintf("{%s} gauge value", labels), native.GetGauge().GetValue(), emitted.GetGauge().GetValue())
+		assertEqual(t, labels+" gauge value", native.GetGauge().GetValue(), emitted.GetGauge().GetValue())
 	case "histogram":
 		n, e := native.GetHistogram(), emitted.GetHistogram()
 		if n == nil || e == nil {
-			t.Fatalf("{%s} is not a histogram on both sides", labels)
+			t.Fatalf("%s is not a histogram on both sides", labels)
 		}
-		assertEqual(t, fmt.Sprintf("{%s} histogram sample count", labels), float64(n.GetSampleCount()), float64(e.GetSampleCount()))
-		assertEqual(t, fmt.Sprintf("{%s} histogram sample sum", labels), n.GetSampleSum(), e.GetSampleSum())
+		assertEqual(t, labels+" histogram sample count", float64(n.GetSampleCount()), float64(e.GetSampleCount()))
+		assertEqual(t, labels+" histogram sample sum", n.GetSampleSum(), e.GetSampleSum())
 		assertBuckets(t, labels, n, e)
 	default:
 		t.Fatalf("unsupported contract instrument type %q for signal %q", signal.MetricTypeName, signal.Name)
@@ -619,24 +653,24 @@ func gaugeTotal(fam *dto.MetricFamily) float64 {
 }
 
 // assertBuckets checks the two histograms have identical cumulative buckets.
-func assertBuckets(t *testing.T, labels string, native, emitted *dto.Histogram) {
+func assertBuckets(t reporter, labels string, native, emitted *dto.Histogram) {
 	t.Helper()
 	nb, eb := native.GetBucket(), emitted.GetBucket()
 	if len(nb) != len(eb) {
-		t.Fatalf("{%s} bucket count mismatch: native %d, emitted %d", labels, len(nb), len(eb))
+		t.Fatalf("%s bucket count mismatch: native %d, emitted %d", labels, len(nb), len(eb))
 	}
 	for i := range nb {
 		boundary := nb[i].GetUpperBound()
 		if eb[i].GetUpperBound() != boundary {
-			t.Errorf("{%s} bucket %d boundary mismatch: native le=%g, emitted le=%g", labels, i, boundary, eb[i].GetUpperBound())
+			t.Errorf("%s bucket %d boundary mismatch: native le=%g, emitted le=%g", labels, i, boundary, eb[i].GetUpperBound())
 			continue
 		}
-		assertEqual(t, fmt.Sprintf("{%s} bucket le=%g cumulative count", labels, boundary),
+		assertEqual(t, fmt.Sprintf("%s bucket le=%g cumulative count", labels, boundary),
 			float64(nb[i].GetCumulativeCount()), float64(eb[i].GetCumulativeCount()))
 	}
 }
 
-func assertEqual(t *testing.T, what string, want, got float64) {
+func assertEqual(t reporter, what string, want, got float64) {
 	t.Helper()
 	// Tiny delta for float sums that round-trip through text exposition; integer counts compare exactly within it.
 	assert.InDelta(t, want, got, 1e-9, "%s mismatch: native=%v exporter=%v", what, want, got)

@@ -29,6 +29,8 @@ import (
 	"github.com/prometheus/common/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"sigs.k8s.io/model-serving-signals/pkg/contract"
 )
 
 // TestSelectNative runs without a cluster and pins how the e2e check reads a selector mapping.
@@ -133,6 +135,17 @@ engine:a{a="x",b="y"} 2
 	require.NoError(t, err)
 	assert.Len(t, seriesByLabels(both["engine:a"]), 2)
 
+	// One term that selects the same label set from two families is refused, as the exporter refuses it.
+	twice := parse2(t, `# TYPE engine:x gauge
+engine:x{rank="0"} 1
+# TYPE engine:y gauge
+engine:y{rank="0"} 1
+# TYPE engine:z gauge
+engine:z{rank="0"} 1
+`)
+	_, _, err = selectMapping(twice, parseMapping(t, `{__name__=~"engine:x|engine:y"} + engine:z`))
+	assert.ErrorContains(t, err, "twice")
+
 	// A gauge sample without a value is refused rather than read as 0.
 	name, rank, gaugeType, one := "engine:novalue", "0", dto.MetricType_GAUGE, 1.0
 	rankName := "rank"
@@ -142,6 +155,9 @@ engine:a{a="x",b="y"} 2
 		name: {Name: &name, Type: &gaugeType, Metric: []*dto.Metric{{
 			Label: []*dto.LabelPair{{Name: &rankName, Value: &rank}}, Gauge: &dto.Gauge{}}}},
 	}
+	_, _, err = selectMapping(noValue, parseMapping(t, "engine:value + engine:novalue"))
+	assert.ErrorContains(t, err, "without a gauge value")
+	noValue[name].Metric[0].Gauge = nil
 	_, _, err = selectMapping(noValue, parseMapping(t, "engine:value + engine:novalue"))
 	assert.ErrorContains(t, err, "without a gauge value")
 
@@ -184,37 +200,194 @@ func (f *flakyScraper) Scrape(context.Context) (map[string]*dto.MetricFamily, er
 
 func strPtr(s string) *string { return &s }
 
+func parse2(t *testing.T, exposition string) map[string]*dto.MetricFamily {
+	t.Helper()
+	textParser := expfmt.NewTextParser(model.UTF8Validation)
+	families, err := textParser.TextToMetricFamilies(strings.NewReader(exposition))
+	require.NoError(t, err)
+	return families
+}
+
+// countingScraper counts scrapes and returns the same families every time.
+type countingScraper struct {
+	calls    int
+	families map[string]*dto.MetricFamily
+}
+
+func (c *countingScraper) Scrape(context.Context) (map[string]*dto.MetricFamily, error) {
+	c.calls++
+	return c.families, nil
+}
+
+// blockingScraper holds every scrape until its context ends.
+type blockingScraper struct{}
+
+func (blockingScraper) Scrape(ctx context.Context) (map[string]*dto.MetricFamily, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
 // TestPollRunning pins what the running gate reports, so a refused mapping is not read as an idle engine.
 func TestPollRunning(t *testing.T) {
-	textParser := expfmt.NewTextParser(model.UTF8Validation)
-	families, err := textParser.TextToMetricFamilies(strings.NewReader(
-		`# TYPE engine:a gauge
+	parse := func(exposition string) map[string]*dto.MetricFamily { return parse2(t, exposition) }
+	families := parse(`# TYPE engine:a gauge
 engine:a{rank="0"} 0
 engine:a{rank="1"} 0
 # TYPE engine:b gauge
 engine:b{rank="0"} 0
-engine:b{rank="1"} 1
+engine:b{rank="1"} 0
 # TYPE engine:c gauge
 engine:c{rank="2"} 1
 # TYPE engine:idle gauge
 engine:idle{rank="0"} 0
-`))
-	require.NoError(t, err)
+`)
 	var logs []string
 	logf := func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) }
 	const wait = 1200 * time.Millisecond
+	sum := parseMapping(t, "engine:a + engine:b")
 
-	// Only the sum of the two terms is above zero.
-	require.NoError(t, pollRunning(staticScraper(families), "engine:a + engine:b", parseMapping(t, "engine:a + engine:b"), wait, logf))
+	// Either term alone being above zero must open the gate, so the gate reads every term.
+	for _, running := range []map[string]*dto.MetricFamily{
+		parse("# TYPE engine:a gauge\nengine:a{rank=\"0\"} 0\nengine:a{rank=\"1\"} 1\n# TYPE engine:b gauge\nengine:b{rank=\"0\"} 0\nengine:b{rank=\"1\"} 0\n"),
+		parse("# TYPE engine:a gauge\nengine:a{rank=\"0\"} 0\nengine:a{rank=\"1\"} 0\n# TYPE engine:b gauge\nengine:b{rank=\"0\"} 1\nengine:b{rank=\"1\"} 0\n"),
+	} {
+		require.NoError(t, pollRunning(staticScraper(running), "engine:a + engine:b", sum, wait, logf))
+		// A scrape that fails first and then succeeds still opens the gate.
+		require.NoError(t, pollRunning(&flakyScraper{failures: 2, families: running}, "engine:a + engine:b", sum, wait, logf))
+	}
 
+	// An idle sum polls at the set pace rather than in a busy loop.
+	idle := &countingScraper{families: families}
+	err := pollRunning(idle, "engine:a + engine:b", sum, 600*time.Millisecond, logf)
+	require.ErrorContains(t, err, "no request stayed in-flight")
+	require.LessOrEqual(t, idle.calls, int(600*time.Millisecond/runningPollInterval)+2)
+
+	logs = nil
 	err = pollRunning(staticScraper(families), "engine:a + engine:c", parseMapping(t, "engine:a + engine:c"), wait, logf)
 	require.ErrorContains(t, err, "last error: mapping:")
-	require.NotEmpty(t, logs, "the wait must report progress before it times out")
+	require.NotEmpty(t, logs)
+	require.Contains(t, logs[0], `"engine:a + engine:c"`)
+	require.Contains(t, logs[0], "mapping:")
 
-	err = pollRunning(&flakyScraper{failures: 1000, families: families}, "engine:idle", parseMapping(t, "engine:idle"), wait, logf)
+	// The first failed attempt is reported at once rather than after a second of silence.
+	logs = nil
+	var failingLog time.Time
+	failing := time.Now()
+	err = pollRunning(&flakyScraper{failures: 1000, families: families}, "engine:idle", parseMapping(t, "engine:idle"), wait,
+		func(format string, args ...any) {
+			if failingLog.IsZero() {
+				failingLog = time.Now()
+			}
+			logf(format, args...)
+		})
 	require.ErrorContains(t, err, "last error: scrape:")
+	require.False(t, failingLog.IsZero())
+	require.Less(t, failingLog.Sub(failing), 500*time.Millisecond)
 
 	// A failure that later clears must not be reported as the reason for an idle engine.
 	err = pollRunning(&flakyScraper{failures: 1, families: families}, "engine:idle", parseMapping(t, "engine:idle"), wait, logf)
 	require.ErrorContains(t, err, "no request stayed in-flight")
+
+	// A scrape that hangs is cut at the deadline, and progress is reported before it.
+	logs = nil
+	var firstLog time.Time
+	start := time.Now()
+	err = pollRunning(blockingScraper{}, "engine:idle", parseMapping(t, "engine:idle"), 1500*time.Millisecond,
+		func(format string, args ...any) {
+			if firstLog.IsZero() {
+				firstLog = time.Now()
+			}
+			logf(format, args...)
+		})
+	require.ErrorContains(t, err, "last error: scrape:")
+	require.Less(t, time.Since(start), 2*time.Second)
+	require.False(t, firstLog.IsZero())
+	require.Less(t, firstLog.Sub(start), 1500*time.Millisecond)
+}
+
+func TestMappingTerms(t *testing.T) {
+	terms, err := mappingTerms("engine:a + engine:b + engine:c")
+	require.NoError(t, err)
+	names := make([]string, 0, len(terms))
+	for _, term := range terms {
+		names = append(names, term.Name)
+	}
+	assert.Equal(t, []string{"engine:a", "engine:b", "engine:c"}, names)
+
+	for mapping, want := range map[string]string{
+		"engine:a +":               "parse mapping",
+		"engine:a + 1":             "not an instant-vector selector",
+		"sum(engine:a) + engine:b": "not an instant-vector selector or a sum",
+		"engine:a * engine:b":      "not an instant-vector selector or a sum",
+	} {
+		_, err := mappingTerms(mapping)
+		assert.ErrorContains(t, err, want, mapping)
+	}
+}
+
+// fakeReporter records what a comparison reports instead of failing the test.
+type fakeReporter struct{ errors, fatals []string }
+
+func (*fakeReporter) Helper() {}
+func (f *fakeReporter) Errorf(format string, args ...any) {
+	f.errors = append(f.errors, fmt.Sprintf(format, args...))
+}
+func (f *fakeReporter) Fatalf(format string, args ...any) {
+	f.fatals = append(f.fatals, fmt.Sprintf(format, args...))
+}
+
+// rank0Five is an emitted series that holds the rank 0 total of the sum below.
+const rank0Five = "X{rank=\"0\"} 5\n"
+
+// TestCheckSignalSum pins that the final comparison checks a sum, not one of its terms.
+func TestCheckSignalSum(t *testing.T) {
+	parse := func(exposition string) map[string]*dto.MetricFamily { return parse2(t, exposition) }
+	native := parse(`# TYPE engine:queued gauge
+engine:queued{rank="0"} 2
+engine:queued{rank="1"} 1
+# TYPE engine:grammar gauge
+engine:grammar{rank="0"} 3
+engine:grammar{rank="1"} 0
+# TYPE engine:other gauge
+engine:other{rank="9"} 1
+`)
+	signal := contract.Signals["gen_ai.server.request.queued"]
+	require.NotNil(t, signal)
+	const mapping = "engine:queued + engine:grammar"
+	emitted := func(exposition string) *dto.MetricFamily {
+		return parse("# TYPE " + signal.PrometheusName + " gauge\n" + exposition)[signal.PrometheusName]
+	}
+	tests := []struct {
+		name, mapping, emitted string
+		wantError, wantFatal   string
+	}{
+		{name: "sum matches", mapping: mapping, emitted: "X{rank=\"0\"} 5\nX{rank=\"1\"} 1\n"},
+		{name: "first term only", mapping: mapping, emitted: "X{rank=\"0\"} 2\nX{rank=\"1\"} 1\n", wantError: "mismatch"},
+		{name: "series missing", mapping: mapping, emitted: rank0Five, wantError: "label sets differ"},
+		{name: "terms disagree", mapping: "engine:queued + engine:other", emitted: rank0Five, wantFatal: "evaluate mapping"},
+		{name: "not parsed", mapping: "engine:queued + 1", emitted: rank0Five, wantFatal: "not an instant-vector selector"},
+		{name: "not emitted", mapping: mapping, wantFatal: "did not emit"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var fam *dto.MetricFamily
+			if test.emitted != "" {
+				fam = emitted(strings.ReplaceAll(test.emitted, "X", signal.PrometheusName))
+			}
+			r := &fakeReporter{}
+			checkSignal(r, signal, test.mapping, native, fam)
+			if test.wantError == "" && test.wantFatal == "" {
+				assert.Empty(t, r.errors)
+				assert.Empty(t, r.fatals)
+			}
+			if test.wantError != "" {
+				require.NotEmpty(t, r.errors)
+				assert.Contains(t, strings.Join(r.errors, "\n"), test.wantError)
+			}
+			if test.wantFatal != "" {
+				require.NotEmpty(t, r.fatals)
+				assert.Contains(t, r.fatals[0], test.wantFatal)
+			}
+		})
+	}
 }

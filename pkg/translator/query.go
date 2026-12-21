@@ -157,14 +157,15 @@ func (m mapping) selectSum(families map[string]*dto.MetricFamily) ([]prometheus.
 					return nil, fmt.Errorf("signal '%s': native metric '%s' has a sample without gauge data", m.signal.Name, family.GetName())
 				}
 				native := labels.FromMap(ls).String()
+				delete(ls, string(model.MetricNameLabel))
+				// A label set repeated inside this term is reported as such before overlap with other terms.
+				if err := m.checkLabels(seen, ls); err != nil {
+					return nil, err
+				}
 				if _, exists := counted[native]; exists {
 					return nil, fmt.Errorf("signal '%s': native series %s is selected by more than one term", m.signal.Name, native)
 				}
 				counted[native] = struct{}{}
-				delete(ls, string(model.MetricNameLabel))
-				if err := m.checkLabels(seen, ls); err != nil {
-					return nil, err
-				}
 				key := labels.FromMap(ls).String()
 				term[key] = sample.GetGauge().GetValue()
 				termKeys[key] = ls

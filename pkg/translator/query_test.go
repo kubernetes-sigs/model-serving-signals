@@ -386,6 +386,13 @@ gen_ai_server_request_running{model="a",rank="1"} 0
 	}
 }
 
+// Names shared by the tests that build metric families directly.
+const (
+	queuedFamily  = "engine:queued"
+	grammarFamily = "engine:grammar"
+	rankLabel     = "rank"
+)
+
 // familyScraper returns families built by the test, for payloads the text exposition format cannot produce.
 type familyScraper map[string]*dto.MetricFamily
 
@@ -393,7 +400,7 @@ func (f familyScraper) Scrape(context.Context) (map[string]*dto.MetricFamily, er
 
 func TestCollectRejectsSumWithoutGaugeData(t *testing.T) {
 	gauge := func(name string, value *dto.Gauge) *dto.MetricFamily {
-		labelName, labelValue, metricType := "rank", "0", dto.MetricType_GAUGE
+		labelName, labelValue, metricType := rankLabel, "0", dto.MetricType_GAUGE
 		return &dto.MetricFamily{Name: &name, Type: &metricType, Metric: []*dto.Metric{{
 			Label: []*dto.LabelPair{{Name: &labelName, Value: &labelValue}},
 			Gauge: value,
@@ -405,8 +412,8 @@ func TestCollectRejectsSumWithoutGaugeData(t *testing.T) {
 			var logs strings.Builder
 			logger := funcr.New(func(_, message string) { logs.WriteString(message) }, funcr.Options{})
 			scraper := familyScraper{
-				"engine:queued":  gauge("engine:queued", &dto.Gauge{Value: &one}),
-				"engine:grammar": gauge("engine:grammar", grammar),
+				queuedFamily:  gauge(queuedFamily, &dto.Gauge{Value: &one}),
+				grammarFamily: gauge(grammarFamily, grammar),
 			}
 			prof := &profile.Profile{Name: queryEngineName, Signals: map[string]string{queryQueuedSignal: queuedPlusGrammar}}
 			c, err := New(context.Background(), scraper, prof, testScrapeTimeout, WithLogger(logger))
@@ -419,7 +426,7 @@ func TestCollectRejectsSumWithoutGaugeData(t *testing.T) {
 
 func TestCollectRejectsSumThatCannotBuild(t *testing.T) {
 	gauge := func(name, rank string, value float64) *dto.MetricFamily {
-		labelName, metricType := "rank", dto.MetricType_GAUGE
+		labelName, metricType := rankLabel, dto.MetricType_GAUGE
 		return &dto.MetricFamily{Name: &name, Type: &metricType, Metric: []*dto.Metric{{
 			Label: []*dto.LabelPair{{Name: &labelName, Value: &rank}},
 			Gauge: &dto.Gauge{Value: &value},
@@ -429,8 +436,8 @@ func TestCollectRejectsSumThatCannotBuild(t *testing.T) {
 	logger := funcr.New(func(_, message string) { logs.WriteString(message) }, funcr.Options{})
 	// A label value that is not valid UTF-8 passes the term checks, and the metric built from the total is refused.
 	scraper := familyScraper{
-		"engine:queued":   gauge("engine:queued", "\xff", 1),
-		"engine:grammar":  gauge("engine:grammar", "\xff", 2),
+		queuedFamily:      gauge(queuedFamily, "\xff", 1),
+		grammarFamily:     gauge(grammarFamily, "\xff", 2),
 		"engine:requests": gauge("engine:requests", "0", 4),
 	}
 	prof := &profile.Profile{Name: queryEngineName, Signals: map[string]string{
@@ -474,4 +481,30 @@ gen_ai_server_request_running{rank="0"} 1
 `
 	require.NoError(t, testutil.CollectAndCompare(c, strings.NewReader(want)))
 	require.Contains(t, logs.String(), "do not select the same label sets")
+}
+
+func TestCollectSumNamesARepeatedSampleInOneTerm(t *testing.T) {
+	gauge := func(name string, values ...float64) *dto.MetricFamily {
+		labelName, rank, metricType := rankLabel, "0", dto.MetricType_GAUGE
+		family := &dto.MetricFamily{Name: &name, Type: &metricType}
+		for _, value := range values {
+			family.Metric = append(family.Metric, &dto.Metric{
+				Label: []*dto.LabelPair{{Name: &labelName, Value: &rank}},
+				Gauge: &dto.Gauge{Value: &value},
+			})
+		}
+		return family
+	}
+	var logs strings.Builder
+	logger := funcr.New(func(_, message string) { logs.WriteString(message) }, funcr.Options{})
+	scraper := familyScraper{
+		queuedFamily:  gauge(queuedFamily, 1, 2),
+		grammarFamily: gauge(grammarFamily, 3),
+	}
+	prof := &profile.Profile{Name: queryEngineName, Signals: map[string]string{queryQueuedSignal: queuedPlusGrammar}}
+	c, err := New(context.Background(), scraper, prof, testScrapeTimeout, WithLogger(logger))
+	require.NoError(t, err)
+	require.NoError(t, testutil.CollectAndCompare(c, strings.NewReader("")))
+	require.Contains(t, logs.String(), "duplicate label set")
+	require.NotContains(t, logs.String(), "more than one term")
 }
