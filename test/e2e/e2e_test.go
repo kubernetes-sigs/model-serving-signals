@@ -120,7 +120,7 @@ func TestRealEngine(t *testing.T) {
 }
 
 // envPort reads a TCP port from the environment, falling back to the default.
-func envPort(t *testing.T, name string, fallback int32) int32 {
+func envPort(t *testing.T, name string, fallback int) int {
 	t.Helper()
 	value := os.Getenv(name)
 	if value == "" {
@@ -130,7 +130,7 @@ func envPort(t *testing.T, name string, fallback int32) int32 {
 	if err != nil || port < 1 || port > 65535 {
 		t.Fatalf("invalid %s %q: must be a TCP port", name, value)
 	}
-	return int32(port)
+	return port
 }
 
 // checkExporter proves the full scrape -> map -> emit path: for every signal

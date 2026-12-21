@@ -304,9 +304,9 @@ func (c *cluster) dumpPod(ctx context.Context, t *testing.T, name string) {
 
 // endpointPorts groups the three container ports the e2e test reaches.
 type endpointPorts struct {
-	inference     int32
-	engineMetrics int32
-	exporter      int32
+	inference     int
+	engineMetrics int
+	exporter      int
 }
 
 // endpoints addresses one pod's container ports through the API server's
@@ -342,7 +342,7 @@ func (c *cluster) endpointsWithPorts(t *testing.T, pod string, ports endpointPor
 	}
 }
 
-func (e endpoints) url(port int32, path string) string {
+func (e endpoints) url(port int, path string) string {
 	return fmt.Sprintf("http://%s:%d%s", e.host, port, path)
 }
 
