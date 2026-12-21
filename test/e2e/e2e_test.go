@@ -141,8 +141,8 @@ func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model stri
 	if len(prof.Signals) == 0 {
 		t.Fatal("profile declares no signals")
 	}
-	engineScraper := translator.NewHTTPScraperWithClient(ep.client, ep.host, int(ep.ports.engineMetrics), metricsPath)
-	exporterScraper := translator.NewHTTPScraperWithClient(ep.client, ep.host, int(ep.ports.exporter), metricsPath)
+	engineScraper := translator.NewHTTPScraperWithClient(ep.client, ep.host, ep.ports.engineMetrics, metricsPath)
+	exporterScraper := translator.NewHTTPScraperWithClient(ep.client, ep.host, ep.ports.exporter, metricsPath)
 	completionsURL := ep.inferenceURL("/v1/completions")
 
 	// Phase 1: let a batch of requests complete so histograms are populated.
