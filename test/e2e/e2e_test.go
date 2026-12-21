@@ -236,7 +236,9 @@ func waitForRunning(t *testing.T, scraper translator.Scraper, mapping string, te
 // The error carries the error of the last attempt, so a mapping the exporter refuses is not read as an idle engine.
 // A later clean scrape clears it, so a recovered failure is not blamed for an idle engine.
 // logf reports the latest state after the first attempt and then about once a second.
-// Each attempt is bounded by the remaining time, and attempts are spaced by runningPollInterval.
+// Each attempt is bounded by the remaining time and by half the timeout, so a hung first scrape is still reported
+// before the deadline.
+// Attempts are spaced by runningPollInterval.
 func pollRunning(scraper translator.Scraper, mapping string, terms []*parser.VectorSelector, timeout time.Duration,
 	logf func(string, ...any)) error {
 	deadline := time.Now().Add(timeout)
@@ -248,7 +250,7 @@ func pollRunning(scraper translator.Scraper, mapping string, terms []*parser.Vec
 		if remaining <= 0 {
 			break
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), min(time.Second, remaining))
+		ctx, cancel := context.WithTimeout(context.Background(), min(time.Second, timeout/2, remaining))
 		families, err := scraper.Scrape(ctx)
 		cancel()
 		state := "running is 0"
@@ -577,6 +579,11 @@ func inferenceReadyAttempt(
 func compareFamilies(t reporter, signal *contract.Signal, native, emitted *dto.MetricFamily) {
 	t.Helper()
 	n, e := seriesByLabels(native), seriesByLabels(emitted)
+	// The maps keep one series per label set, so a repeated one would go uncompared.
+	if len(n) != len(native.GetMetric()) || len(e) != len(emitted.GetMetric()) {
+		t.Fatalf("%q repeats a label set in the native or the exporter's series", signal.PrometheusName)
+		return
+	}
 	if !assert.ElementsMatch(t, sortedKeys(n), sortedKeys(e), "label sets differ between native and exporter") {
 		return
 	}
@@ -598,6 +605,11 @@ func compareSeries(t reporter, signal *contract.Signal, labels string, native, e
 	t.Helper()
 	switch signal.MetricTypeName {
 	case "gauge":
+		// Another instrument type has no gauge payload and would read as 0.
+		if native.GetGauge() == nil || emitted.GetGauge() == nil {
+			t.Fatalf("%s is not a gauge on both sides", labels)
+			return
+		}
 		assertEqual(t, labels+" gauge value", native.GetGauge().GetValue(), emitted.GetGauge().GetValue())
 	case "histogram":
 		n, e := native.GetHistogram(), emitted.GetHistogram()

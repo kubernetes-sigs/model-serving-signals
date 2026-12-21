@@ -17,11 +17,17 @@ limitations under the License.
 package e2e
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	dto "github.com/prometheus/client_model/go"
@@ -31,6 +37,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"sigs.k8s.io/model-serving-signals/pkg/contract"
+	"sigs.k8s.io/model-serving-signals/pkg/profile"
 )
 
 // TestSelectNative runs without a cluster and pins how the e2e check reads a selector mapping.
@@ -179,25 +186,6 @@ engine:z{rank="0"} 1
 	assert.Equal(t, want, single)
 }
 
-// staticScraper returns the same families on every scrape.
-type staticScraper map[string]*dto.MetricFamily
-
-func (s staticScraper) Scrape(context.Context) (map[string]*dto.MetricFamily, error) { return s, nil }
-
-// flakyScraper fails its first scrapes and then returns families.
-type flakyScraper struct {
-	failures int
-	families map[string]*dto.MetricFamily
-}
-
-func (f *flakyScraper) Scrape(context.Context) (map[string]*dto.MetricFamily, error) {
-	if f.failures > 0 {
-		f.failures--
-		return nil, errors.New("connection refused")
-	}
-	return f.families, nil
-}
-
 func strPtr(s string) *string { return &s }
 
 func parse2(t *testing.T, exposition string) map[string]*dto.MetricFamily {
@@ -208,101 +196,114 @@ func parse2(t *testing.T, exposition string) map[string]*dto.MetricFamily {
 	return families
 }
 
-// countingScraper counts scrapes and returns the same families every time.
-type countingScraper struct {
-	calls    int
-	families map[string]*dto.MetricFamily
-}
+// scrapeFunc is a scraper whose answer can depend on the attempt.
+type scrapeFunc func(context.Context) (map[string]*dto.MetricFamily, error)
 
-func (c *countingScraper) Scrape(context.Context) (map[string]*dto.MetricFamily, error) {
-	c.calls++
-	return c.families, nil
-}
+func (f scrapeFunc) Scrape(ctx context.Context) (map[string]*dto.MetricFamily, error) { return f(ctx) }
 
-// blockingScraper holds every scrape until its context ends.
-type blockingScraper struct{}
-
-func (blockingScraper) Scrape(ctx context.Context) (map[string]*dto.MetricFamily, error) {
-	<-ctx.Done()
-	return nil, ctx.Err()
-}
-
-// TestPollRunning pins what the running gate reports, so a refused mapping is not read as an idle engine.
+// TestPollRunning pins what the running gate reports and how it paces its attempts.
+// It runs on a fake clock, so every attempt and log is counted exactly.
 func TestPollRunning(t *testing.T) {
-	parse := func(exposition string) map[string]*dto.MetricFamily { return parse2(t, exposition) }
-	families := parse(`# TYPE engine:a gauge
-engine:a{rank="0"} 0
-engine:a{rank="1"} 0
-# TYPE engine:b gauge
-engine:b{rank="0"} 0
-engine:b{rank="1"} 0
-# TYPE engine:c gauge
-engine:c{rank="2"} 1
+	families := parse2(t, `# TYPE engine:busy gauge
+engine:busy 1
 # TYPE engine:idle gauge
-engine:idle{rank="0"} 0
+engine:idle 0
+# TYPE engine:other gauge
+engine:other{rank="2"} 1
 `)
-	var logs []string
-	logf := func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) }
-	const wait = 1200 * time.Millisecond
-	sum := parseMapping(t, "engine:a + engine:b")
-
-	// Either term alone being above zero must open the gate, so the gate reads every term.
-	for _, running := range []map[string]*dto.MetricFamily{
-		parse("# TYPE engine:a gauge\nengine:a{rank=\"0\"} 0\nengine:a{rank=\"1\"} 1\n# TYPE engine:b gauge\nengine:b{rank=\"0\"} 0\nengine:b{rank=\"1\"} 0\n"),
-		parse("# TYPE engine:a gauge\nengine:a{rank=\"0\"} 0\nengine:a{rank=\"1\"} 0\n# TYPE engine:b gauge\nengine:b{rank=\"0\"} 1\nengine:b{rank=\"1\"} 0\n"),
-	} {
-		require.NoError(t, pollRunning(staticScraper(running), "engine:a + engine:b", sum, wait, logf))
-		// A scrape that fails first and then succeeds still opens the gate.
-		require.NoError(t, pollRunning(&flakyScraper{failures: 2, families: running}, "engine:a + engine:b", sum, wait, logf))
+	const short, long = 250 * time.Millisecond, 5 * time.Second
+	const always = 1000
+	const busy, idle = "engine:busy", "engine:idle"
+	const neverRan, scrapeErr = "no request stayed in-flight", "scrape:"
+	tests := []struct {
+		name, mapping string
+		failures      int // scrapes that fail before one succeeds
+		hang          bool
+		timeout       time.Duration
+		wantErr       string
+		attempts      int
+		logs          int
+	}{
+		// Either term alone being above zero must open the gate, so the gate reads every term.
+		{name: "first term runs", mapping: busy + " + " + idle, timeout: short, attempts: 1},
+		{name: "second term runs", mapping: idle + " + " + busy, timeout: short, attempts: 1},
+		{name: "scrape recovers", mapping: busy, failures: 2, timeout: short, attempts: 3, logs: 1},
+		{name: "idle", mapping: idle, timeout: short, wantErr: neverRan, attempts: 3, logs: 1},
+		{name: "idle for longer", mapping: idle, timeout: long, wantErr: neverRan, attempts: 50, logs: 5},
+		// A failure that later clears must not be reported as the reason for an idle engine.
+		{name: "idle after a failure", mapping: idle, failures: 1, timeout: short, wantErr: neverRan, attempts: 3, logs: 1},
+		{name: "mapping refused", mapping: busy + " + engine:other", timeout: short, wantErr: "mapping:", attempts: 3, logs: 1},
+		{name: "scrape fails", mapping: busy, failures: always, timeout: short, wantErr: scrapeErr, attempts: 3, logs: 1},
+		{name: "scrape hangs", mapping: busy, hang: true, timeout: short, wantErr: scrapeErr, attempts: 2, logs: 1},
+		{name: "scrape hangs for longer", mapping: busy, hang: true, timeout: long, wantErr: scrapeErr, attempts: 5, logs: 4},
 	}
-
-	// An idle sum polls at the set pace rather than in a busy loop.
-	idle := &countingScraper{families: families}
-	err := pollRunning(idle, "engine:a + engine:b", sum, 600*time.Millisecond, logf)
-	require.ErrorContains(t, err, "no request stayed in-flight")
-	require.LessOrEqual(t, idle.calls, int(600*time.Millisecond/runningPollInterval)+2)
-
-	logs = nil
-	err = pollRunning(staticScraper(families), "engine:a + engine:c", parseMapping(t, "engine:a + engine:c"), wait, logf)
-	require.ErrorContains(t, err, "last error: mapping:")
-	require.NotEmpty(t, logs)
-	require.Contains(t, logs[0], `"engine:a + engine:c"`)
-	require.Contains(t, logs[0], "mapping:")
-
-	// The first failed attempt is reported at once rather than after a second of silence.
-	logs = nil
-	var failingLog time.Time
-	failing := time.Now()
-	err = pollRunning(&flakyScraper{failures: 1000, families: families}, "engine:idle", parseMapping(t, "engine:idle"), wait,
-		func(format string, args ...any) {
-			if failingLog.IsZero() {
-				failingLog = time.Now()
-			}
-			logf(format, args...)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				attempts, logs := 0, 0
+				var released <-chan struct{}
+				scraper := scrapeFunc(func(ctx context.Context) (map[string]*dto.MetricFamily, error) {
+					// The fake clock stands still in a busy loop, so the loop has to be stopped here.
+					if attempts++; attempts > test.attempts {
+						t.Fatalf("attempt %d after %s, want %d", attempts, time.Since(start), test.attempts)
+					}
+					if released != nil {
+						select {
+						case <-released:
+						default:
+							t.Error("the previous attempt's context is still open")
+						}
+					}
+					released = ctx.Done()
+					if test.hang {
+						<-ctx.Done()
+						return nil, ctx.Err()
+					}
+					if attempts <= test.failures {
+						return nil, errors.New("connection refused")
+					}
+					return families, nil
+				})
+				err := pollRunning(scraper, test.mapping, parseMapping(t, test.mapping), test.timeout, func(format string, args ...any) {
+					logs++
+					// A state logged only once the wait is over is no progress report.
+					assert.Less(t, time.Since(start), test.timeout)
+					message := fmt.Sprintf(format, args...)
+					assert.Contains(t, message, test.mapping)
+					// A failing wait must say why while it is still waiting.
+					if test.wantErr != neverRan {
+						assert.Contains(t, message, test.wantErr)
+					}
+				})
+				assert.Equal(t, test.attempts, attempts)
+				assert.Equal(t, test.logs, logs)
+				if test.wantErr == "" {
+					require.NoError(t, err)
+					return
+				}
+				require.ErrorContains(t, err, test.wantErr)
+				assert.Equal(t, test.timeout, time.Since(start), "the wait must end at its deadline")
+			})
 		})
-	require.ErrorContains(t, err, "last error: scrape:")
-	require.False(t, failingLog.IsZero())
-	require.Less(t, failingLog.Sub(failing), 500*time.Millisecond)
+	}
+}
 
-	// A failure that later clears must not be reported as the reason for an idle engine.
-	err = pollRunning(&flakyScraper{failures: 1, families: families}, "engine:idle", parseMapping(t, "engine:idle"), wait, logf)
-	require.ErrorContains(t, err, "no request stayed in-flight")
-
-	// A scrape that hangs is cut at the deadline, and progress is reported before it.
-	logs = nil
-	var firstLog time.Time
-	start := time.Now()
-	err = pollRunning(blockingScraper{}, "engine:idle", parseMapping(t, "engine:idle"), 1500*time.Millisecond,
-		func(format string, args ...any) {
-			if firstLog.IsZero() {
-				firstLog = time.Now()
-			}
-			logf(format, args...)
-		})
-	require.ErrorContains(t, err, "last error: scrape:")
-	require.Less(t, time.Since(start), 2*time.Second)
-	require.False(t, firstLog.IsZero())
-	require.Less(t, firstLog.Sub(start), 1500*time.Millisecond)
+// TestCheckExporterSum drives the whole check with a summed mapping, which no checked-in profile has yet.
+// The first term is idle, so reading only that term would never open the running gate.
+func TestCheckExporterSum(t *testing.T) {
+	serve := func(body string) (host string, port int32) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, body) }))
+		t.Cleanup(server.Close)
+		addr := server.Listener.Addr().(*net.TCPAddr)
+		return addr.IP.String(), int32(addr.Port)
+	}
+	const signal = "gen_ai.server.request.running"
+	emitted := contract.Signals[signal].PrometheusName
+	host, engine := serve("# TYPE engine:idle gauge\nengine:idle 0\n# TYPE engine:busy gauge\nengine:busy 1\n")
+	_, exporter := serve("# TYPE " + emitted + " gauge\n" + emitted + " 1\n")
+	ep := endpoints{client: http.DefaultClient, host: host, ports: endpointPorts{inference: engine, engineMetrics: engine, exporter: exporter}}
+	checkExporter(t, &profile.Profile{Signals: map[string]string{signal: "engine:idle + engine:busy"}}, ep, "test")
 }
 
 func TestMappingTerms(t *testing.T) {
@@ -350,15 +351,17 @@ engine:grammar{rank="0"} 3
 engine:grammar{rank="1"} 0
 # TYPE engine:other gauge
 engine:other{rank="9"} 1
+# TYPE engine:idle gauge
+engine:idle 0
+# TYPE engine:total counter
+engine:total 0
 `)
 	signal := contract.Signals["gen_ai.server.request.queued"]
 	require.NotNil(t, signal)
 	const mapping = "engine:queued + engine:grammar"
-	emitted := func(exposition string) *dto.MetricFamily {
-		return parse("# TYPE " + signal.PrometheusName + " gauge\n" + exposition)[signal.PrometheusName]
-	}
 	tests := []struct {
 		name, mapping, emitted string
+		emittedType            string // gauge when empty
 		wantError, wantFatal   string
 	}{
 		{name: "sum matches", mapping: mapping, emitted: "X{rank=\"0\"} 5\nX{rank=\"1\"} 1\n"},
@@ -367,12 +370,19 @@ engine:other{rank="9"} 1
 		{name: "terms disagree", mapping: "engine:queued + engine:other", emitted: rank0Five, wantFatal: "evaluate mapping"},
 		{name: "not parsed", mapping: "engine:queued + 1", emitted: rank0Five, wantFatal: "not an instant-vector selector"},
 		{name: "not emitted", mapping: mapping, wantFatal: "did not emit"},
+		// The last duplicate holds the right total, so only the repetition gives it away.
+		{name: "emitted twice", mapping: mapping, emitted: "X{rank=\"0\"} 9\nX{rank=\"0\"} 5\nX{rank=\"1\"} 1\n", wantFatal: "repeats a label set"},
+		{name: "selected twice", mapping: `{__name__=~"engine:(queued|grammar)"}`, emitted: "X{rank=\"0\"} 3\nX{rank=\"1\"} 0\n", wantFatal: "repeats a label set"},
+		// A series without a gauge payload reads as 0, which would equal an idle engine.
+		{name: "emitted as a counter", mapping: "engine:idle", emittedType: "counter", emitted: "X 0\n", wantFatal: "not a gauge on both sides"},
+		{name: "selects a counter", mapping: "engine:total", emitted: "X 0\n", wantFatal: "not a gauge on both sides"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			var fam *dto.MetricFamily
 			if test.emitted != "" {
-				fam = emitted(strings.ReplaceAll(test.emitted, "X", signal.PrometheusName))
+				exposition := "# TYPE X " + cmp.Or(test.emittedType, "gauge") + "\n" + test.emitted
+				fam = parse(strings.ReplaceAll(exposition, "X", signal.PrometheusName))[signal.PrometheusName]
 			}
 			r := &fakeReporter{}
 			checkSignal(r, signal, test.mapping, native, fam)
