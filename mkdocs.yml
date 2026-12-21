@@ -48,6 +48,7 @@ nav:
     - Model Server Contract:
       - overview/contract/index.md
       - Engine Mappings: overview/contract/engine-mappings.md
+      - Inference Request Traces (Draft): overview/contract/inference-request-traces.md
   - Guides:
     - Getting Started: guides/getting-started.md
   - Integrations:
