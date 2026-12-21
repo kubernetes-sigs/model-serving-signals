@@ -260,6 +260,9 @@ func TestNewRejectsInvalidPromQL(t *testing.T) {
 		{queryRunningSignal, "engine:a + ignoring() group_left engine:b", wantMatching},
 		{queryRunningSignal, "engine:a + engine:b offset 5m", wantCurrentScrape},
 		{queryRunningSignal, "engine:a @ 0 + engine:b", wantCurrentScrape},
+		{queryRunningSignal, "engine:a + engine:b smoothed", wantCurrentScrape},
+		{queryRunningSignal, "engine:a anchored + engine:b", wantCurrentScrape},
+		{queryRunningSignal, "engine:requests smoothed", wantCurrentScrape},
 		{queryDurationSignal, "engine:a + engine:b", "only gauge signals"},
 	}
 	for _, test := range tests {

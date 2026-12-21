@@ -45,7 +45,9 @@ func newMapping(signal *contract.Signal, source string) (mapping, error) {
 		return mapping{}, fmt.Errorf("signal '%s': %w", signal.Name, err)
 	}
 	for _, selector := range terms {
-		if selector.OriginalOffset != 0 || selector.OriginalOffsetExpr != nil || selector.Timestamp != nil || selector.StartOrEnd != 0 {
+		// Smoothed and anchored selectors read samples around the evaluation time, which a single scrape does not hold.
+		if selector.OriginalOffset != 0 || selector.OriginalOffsetExpr != nil || selector.Timestamp != nil || selector.StartOrEnd != 0 ||
+			selector.Smoothed || selector.Anchored {
 			return mapping{}, fmt.Errorf("signal '%s': time modifiers are unsupported because mappings only see the current scrape", signal.Name)
 		}
 	}
