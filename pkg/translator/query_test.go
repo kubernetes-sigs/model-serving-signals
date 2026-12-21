@@ -26,6 +26,7 @@ import (
 	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/require"
 
+	"sigs.k8s.io/model-serving-signals/pkg/contract"
 	"sigs.k8s.io/model-serving-signals/pkg/profile"
 )
 
@@ -346,6 +347,21 @@ gen_ai_server_request_queued{model="a",rank="1"} 5
 			require.Empty(t, logs.String())
 		})
 	}
+}
+
+// The name matcher rejects other families anyway, so only the work saved shows that a sum skips them unread.
+func TestSumSkipsOtherFamilies(t *testing.T) {
+	signal := contract.Signals[queryQueuedSignal]
+	m, err := newMapping(signal, `engine:queued{priority=""} + engine:grammar`)
+	require.NoError(t, err)
+	allocs := func(exposition string) float64 {
+		families, err := fakeScraper{exposition: exposition}.Scrape(context.Background())
+		require.NoError(t, err)
+		return testing.AllocsPerRun(10, func() { _, _ = m.selectMetrics(families) })
+	}
+	unrelated := "# TYPE engine:unrelated gauge\n" + strings.Repeat("engine:unrelated{rank=\"0\"} 1\n", 1000)
+	// Reading the unrelated family would cost at least one allocation for each of its 1000 series.
+	require.Less(t, allocs(sumExposition+unrelated)-allocs(sumExposition), 100.0)
 }
 
 // A sum that cannot pair every series with one series of each other term exports nothing for that signal,
