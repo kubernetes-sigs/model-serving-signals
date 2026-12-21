@@ -25,6 +25,8 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	dto "github.com/prometheus/client_model/go"
+	"github.com/prometheus/otlptranslator"
+	"sigs.k8s.io/model-serving-signals/pkg/contract"
 	"sigs.k8s.io/model-serving-signals/pkg/profile"
 )
 
@@ -43,6 +45,11 @@ vllm:e2e_request_latency_seconds_sum{model_name="tiny"} 4.5
 	vllmKVCacheExposition = `# HELP vllm:kv_cache_usage_perc KV-cache usage. 1 means 100 percent usage.
 # TYPE vllm:kv_cache_usage_perc gauge
 vllm:kv_cache_usage_perc{engine="0",model_name="tiny"} 0.25
+`
+
+	vllmPromptTokensExposition = `# HELP vllm:prompt_tokens_total Number of prefill tokens processed.
+# TYPE vllm:prompt_tokens_total counter
+vllm:prompt_tokens_total{engine="0",model_name="tiny"} 42
 `
 )
 
@@ -112,5 +119,53 @@ gen_ai_server_kv_cache_utilization_ratio{engine="0",model_name="tiny"} 0.25
 `
 	if err := testutil.CollectAndCompare(c, strings.NewReader(want)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// testCounterSignal stands in for a contract counter, since the contract does not define one yet.
+var testCounterSignal = &contract.Signal{
+	Metric: otlptranslator.Metric{
+		Name: "gen_ai.server.test.tokens",
+		Unit: "{token}",
+		Type: otlptranslator.MetricTypeMonotonicCounter,
+	},
+	Description:    "[ALPHA] Test token counter.",
+	PrometheusName: "gen_ai_server_test_tokens_total",
+	MetricTypeName: "counter",
+}
+
+func TestCollectCounter(t *testing.T) {
+	// New resolves the signals in contract.Signals, so the test counter joins them for this test.
+	contract.Signals[testCounterSignal.Name] = testCounterSignal
+	t.Cleanup(func() { delete(contract.Signals, testCounterSignal.Name) })
+	counterProfile := &profile.Profile{
+		Name:    vllmProfile.Name,
+		Signals: map[string]string{testCounterSignal.Name: "vllm:prompt_tokens_total"},
+	}
+	c, err := New(context.Background(), fakeScraper{exposition: vllmPromptTokensExposition}, counterProfile, testScrapeTimeout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `# HELP gen_ai_server_test_tokens_total [ALPHA] Test token counter.
+# TYPE gen_ai_server_test_tokens_total counter
+gen_ai_server_test_tokens_total{engine="0",model_name="tiny"} 42
+`
+	if err := testutil.CollectAndCompare(c, strings.NewReader(want)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCounterRejectsNativeGauge(t *testing.T) {
+	m, err := newMapping(testCounterSignal, "vllm:kv_cache_usage_perc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	families, err := parse(strings.NewReader(vllmKVCacheExposition))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.selectMetrics(families)
+	if err == nil || !strings.Contains(err.Error(), "is a 'GAUGE', which cannot provide 'counter' signal") {
+		t.Errorf("selectMetrics error = %v, want the native gauge rejected for a counter signal", err)
 	}
 }
