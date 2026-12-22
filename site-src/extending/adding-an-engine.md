@@ -15,7 +15,7 @@ summary where the contract expects a histogram, leave the signal unmapped.
 
 ## 2. Create the profile
 
-Add `catalog/profiles/<engine>.yaml`. The file name must match the `name` field:
+Add `config/profiles/<engine>.yaml`. The file name must match the `name` field:
 
 ```yaml
 # Engine profile for SGLang
@@ -46,13 +46,13 @@ moves on.
 
 ## 3. Verify
 
-The exporter image copies `catalog/` to `/catalog/`, so a rebuilt image serves the new profile at
-`/catalog/profiles/<engine>.yaml`.
+The exporter image copies `config/profiles/` to `/config/profiles/`, so a rebuilt image serves the new profile at
+`/config/profiles/<engine>.yaml`.
 
 Then run the exporter against a live engine (or a saved scrape served by any static file server):
 
 ```sh
-go run ./cmd/exporter --profile catalog/profiles/sglang.yaml --engine-host localhost --engine-metrics-port 30000
+go run ./cmd/exporter --profile config/profiles/sglang.yaml --engine-host localhost --engine-metrics-port 30000
 curl -s localhost:9464/metrics
 ```
 
@@ -70,7 +70,7 @@ to confirm it passes. See the [e2e README](https://github.com/kubernetes-sigs/mo
 
 ## Trying a profile without rebuilding
 
-`--profile` accepts any path, so a profile outside `catalog/` works just as well. This is handy while
+`--profile` accepts any path, so a profile outside `config/profiles/` works just as well. This is handy while
 iterating on a mapping, or for engines not yet in the catalog.
 
 ## When code changes are needed
@@ -82,8 +82,8 @@ iterating on a mapping, or for engines not yet in the catalog.
 
 ## Checklist
 
-- [ ] `catalog/profiles/<engine>.yaml` added, `name` matches the file name
+- [ ] `config/profiles/<engine>.yaml` added, `name` matches the file name
 - [ ] Each mapping produces the meaning, unit and instrument type defined by the contract signal
-- [ ] `go run ./cmd/exporter --profile catalog/profiles/<engine>.yaml` starts without errors
+- [ ] `go run ./cmd/exporter --profile config/profiles/<engine>.yaml` starts without errors
 - [ ] Verified against a real scrape of the engine
 - [ ] End-to-end coverage added and `make test-e2e` passes (when a simulator is available)

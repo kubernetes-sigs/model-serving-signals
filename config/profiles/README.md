@@ -1,18 +1,18 @@
 # Engine profile catalog
 
-Each file in [`profiles/`](profiles/) is an engine profile for a model server.
-A profile maps the engine's native Prometheus metrics onto the unified [model-serving signal contract](../site-src/overview/contract/index.md).
+Each YAML file in this directory is an engine profile for a model server.
+A profile maps the engine's native Prometheus metrics onto the unified [model-serving signal contract](../../site-src/overview/contract/index.md).
 The metrics-exporter loads a single profile and re-emits each mapped native metric under its contract signal name, so
 consumers see the same metric names and semantics regardless of the engine behind them.
 
 ## Available profiles
 
-| Engine       | Profile                                          |
-|--------------|--------------------------------------------------|
-| vLLM         | [`profiles/vllm.yaml`](profiles/vllm.yaml)       |
-| SGLang       | [`profiles/sglang.yaml`](profiles/sglang.yaml)   |
-| TensorRT-LLM | [`profiles/trt-llm.yaml`](profiles/trt-llm.yaml) |
-| TokenSpeed | [`profiles/tokenspeed.yaml`](profiles/tokenspeed.yaml) |
+| Engine       | Profile                              |
+|--------------|--------------------------------------|
+| vLLM         | [`vllm.yaml`](vllm.yaml)             |
+| SGLang       | [`sglang.yaml`](sglang.yaml)         |
+| TensorRT-LLM | [`trt-llm.yaml`](trt-llm.yaml)       |
+| TokenSpeed   | [`tokenspeed.yaml`](tokenspeed.yaml) |
 
 ## Profile format
 
@@ -35,12 +35,12 @@ signals:
 ## Using a profile
 
 Pass the profile to the metrics-exporter with `--profile` cmd-line arg.
-The image ships this directory at `/catalog`:
+The image ships this directory at `/config/profiles`:
 
 ```sh
---profile=/catalog/profiles/vllm.yaml
+--profile=/config/profiles/vllm.yaml
 ```
 
 ## Adding a profile
 
-See [Adding a new engine](../site-src/extending/adding-an-engine.md).
+See [Adding a new engine](../../site-src/extending/adding-an-engine.md).

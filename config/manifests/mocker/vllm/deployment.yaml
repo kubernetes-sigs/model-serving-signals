@@ -77,7 +77,7 @@ spec:
         - name: metrics-exporter
           image: us-central1-docker.pkg.dev/k8s-staging-images/model-serving-signals/metrics-exporter:main
           args:
-            - --profile=/catalog/profiles/vllm.yaml
+            - --profile=/config/profiles/vllm.yaml
             - --engine-host=localhost
             - --engine-metrics-port=8081
             - --exporter-metrics-port=9464

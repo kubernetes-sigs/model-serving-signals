@@ -16,8 +16,8 @@ Choose an option below:
     1. Deploy the vLLM mocker with the `metrics-exporter` sidecar:
 
         ```bash
-        kubectl apply -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/examples/mocker/vllm-mocker.yaml
-        kubectl apply -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/examples/mocker/vllm-mocker-service.yaml
+        kubectl apply -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/mocker/vllm/deployment.yaml
+        kubectl apply -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/mocker/vllm/service.yaml
         ```
 
     2. Wait for the pod to be ready:
@@ -61,8 +61,8 @@ Choose an option below:
     2. Deploy the sample vLLM server (`Qwen/Qwen2.5-0.5B-Instruct`) with the `metrics-exporter` sidecar and Service:
 
         ```bash
-        kubectl apply -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/examples/vllm/deployment.yaml
-        kubectl apply -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/examples/vllm/service.yaml
+        kubectl apply -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/vllm/deployment.yaml
+        kubectl apply -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/vllm/service.yaml
         ```
 
     3. Wait for the pod to be ready:
@@ -108,13 +108,13 @@ Choose an option below:
 === "vLLM (Mocker)"
 
     ```bash
-    kubectl delete -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/examples/mocker/vllm-mocker-service.yaml --ignore-not-found
-    kubectl delete -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/examples/mocker/vllm-mocker.yaml --ignore-not-found
+    kubectl delete -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/mocker/vllm/service.yaml --ignore-not-found
+    kubectl delete -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/mocker/vllm/deployment.yaml --ignore-not-found
     ```
 
 === "vLLM (GPU)"
 
     ```bash
-    kubectl delete -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/examples/vllm/service.yaml --ignore-not-found
-    kubectl delete -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/examples/vllm/deployment.yaml --ignore-not-found
+    kubectl delete -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/vllm/service.yaml --ignore-not-found
+    kubectl delete -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/vllm/deployment.yaml --ignore-not-found
     ```

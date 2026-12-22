@@ -161,7 +161,7 @@ func mockerPod(t *testing.T, engine string) *corev1.Pod {
 					Image:           envOr("E2E_EXPORTER_IMAGE", defaultExporterImage),
 					ImagePullPolicy: corev1.PullNever,
 					Args: []string{
-						"--profile=/catalog/profiles/" + engine + ".yaml",
+						"--profile=/config/profiles/" + engine + ".yaml",
 						"--engine-host=localhost",
 						"--engine-metrics-port=8081",
 						"--exporter-metrics-port=9464",

@@ -32,11 +32,11 @@ spec:
       containers:
         # The metrics exporter sidecar. Scrapes the engine on localhost:8000,
         # maps to contract signals via the vLLM profile baked into the image
-        # at /catalog, and serves the contract metrics on :9464.
+        # at /config/profiles, and serves the contract metrics on :9464.
         - name: metrics-exporter
           image: us-central1-docker.pkg.dev/k8s-staging-images/model-serving-signals/metrics-exporter:main
           args:
-            - --profile=/catalog/profiles/vllm.yaml
+            - --profile=/config/profiles/vllm.yaml
             - --engine-host=localhost
             - --engine-metrics-port=8000
             - --engine-metrics-path=/metrics

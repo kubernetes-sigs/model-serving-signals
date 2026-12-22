@@ -8,7 +8,7 @@ metrics exporter.
 [`vllm/`](vllm/) deploys a vLLM server (Qwen2.5-0.5B-Instruct) and the metrics exporter as two containers in a single pod:
 
 - **qwen2-5-0-5b** serves the model and exposes native Prometheus metrics on `:8000/metrics`.
-- **metrics-exporter** runs as a sidecar, scrapes `localhost:8000/metrics`, maps vLLM's native metrics onto the signal contract using the bundled vLLM profile (`/catalog/profiles/vllm.yaml`, baked into the image), and re-emits them on `:9464` under engine-agnostic names.
+- **metrics-exporter** runs as a sidecar, scrapes `localhost:8000/metrics`, maps vLLM's native metrics onto the signal contract using the bundled vLLM profile (`/config/profiles/vllm.yaml`, baked into the image), and re-emits them on `:9464` under engine-agnostic names.
 
 A `Service` exposes `:9464` so a Prometheus scraper can collect the contract signals.
 
@@ -37,10 +37,27 @@ The vLLM example above also works for TensorRT-LLM (`trtllm-serve`) with these c
   `trtllm-serve --config` file.
 - Set `enable_iter_perf_stats: true` in the same file as well, or `trtllm-serve` does not emit
   `trtllm_kv_cache_utilization` and the exporter skips `gen_ai.server.kv_cache.utilization`.
-- Run the exporter with `--profile=/catalog/profiles/trt-llm.yaml` and `--engine-metrics-path=/prometheus/metrics`.
+- Run the exporter with `--profile=/config/profiles/trt-llm.yaml` and `--engine-metrics-path=/prometheus/metrics`.
+
+## Mocker (CPU only)
+
+[`mocker/`](mocker/) runs each engine without a GPU. A [Dynamo mocker](https://docs.nvidia.com/dynamo/knowledge-base/concepts/simulation/kubernetes-mocker)
+fakes inference and emits the engine's native metrics, and the metrics exporter sidecar maps them onto the signal contract:
+
+| Engine       | Manifests                            |
+|--------------|--------------------------------------|
+| vLLM         | [`mocker/vllm/`](mocker/vllm/)       |
+| SGLang       | [`mocker/sglang/`](mocker/sglang/)   |
+| TensorRT-LLM | [`mocker/trt-llm/`](mocker/trt-llm/) |
+
+```sh
+kubectl apply -f mocker/vllm/
+```
+
+Each `Service` exposes `:8000` for inference and `:9464` for the contract signals.
 
 ## Grafana dashboard
 
-A Grafana dashboard for the contract signals, working the same for every engine, is in [`../grafana/`](../grafana/).
+A Grafana dashboard for the contract signals, working the same for every engine, is in [`../../grafana/`](../../grafana/).
 See the [Grafana dashboard guide](https://model-serving-signals.sigs.k8s.io/integrations/grafana/) to import or
 customize it.
