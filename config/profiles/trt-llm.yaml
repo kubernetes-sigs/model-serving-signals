@@ -1,5 +1,5 @@
-# Engine profile for TensorRT-LLM
-# Native names verified against TensorRT-LLM source tensorrt_llm/metrics/collector.py
+# Engine profile for TRT-LLM
+# Native names verified against TRT-LLM source tensorrt_llm/metrics/collector.py
 #
 name: trt-llm
 signals:

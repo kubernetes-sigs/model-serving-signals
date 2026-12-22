@@ -1,4 +1,4 @@
-# Example: CPU-only Dynamo mocker simulating TensorRT-LLM with the model-serving-signals
+# Example: CPU-only Dynamo mocker simulating TRT-LLM with the model-serving-signals
 # metrics exporter running as a sidecar in a single pod.
 apiVersion: apps/v1
 kind: Deployment

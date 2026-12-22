@@ -28,9 +28,9 @@ Scraping the exporter on `:9464` returns the contract signals (`gen_ai_server_*`
 
 The example points at the staging image `us-central1-docker.pkg.dev/k8s-staging-images/model-serving-signals/metrics-exporter:main`, which tracks the main branch. On release this is swapped for the formal `registry.k8s.io` tag.
 
-## TensorRT-LLM
+## TRT-LLM
 
-The vLLM example above also works for TensorRT-LLM (`trtllm-serve`) with these changes:
+The vLLM example above also works for TRT-LLM (`trtllm-serve`) with these changes:
 
 - `trtllm-serve` answers `/metrics` with JSON iteration stats, not Prometheus text, so the exporter cannot parse it.
 - Prometheus metrics are served at `/prometheus/metrics`, and only when `return_perf_metrics: true` is set in the
@@ -48,7 +48,7 @@ fakes inference and emits the engine's native metrics, and the metrics exporter 
 |--------------|--------------------------------------|
 | vLLM         | [`mocker/vllm/`](mocker/vllm/)       |
 | SGLang       | [`mocker/sglang/`](mocker/sglang/)   |
-| TensorRT-LLM | [`mocker/trt-llm/`](mocker/trt-llm/) |
+| TRT-LLM      | [`mocker/trt-llm/`](mocker/trt-llm/) |
 
 ```sh
 kubectl apply -f mocker/vllm/
