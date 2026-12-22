@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -109,6 +110,9 @@ engine:pair{a="x",b="y"} 2
 engine:novalue{rank="0"} 1
 # TYPE engine:nogauge gauge
 engine:nogauge{rank="0"} 1
+# TYPE engine:repeated gauge
+engine:repeated{rank="0"} 1
+engine:repeated{rank="0"} 1
 `)
 	// The text format cannot express a gauge sample without a value or a payload.
 	families["engine:novalue"].Metric[0].Gauge.Value = nil
@@ -136,6 +140,7 @@ engine:nogauge{rank="0"} 1
 		"engine:grammar + engine:total":                           "not a gauge",
 		"engine:grammar + engine:grammar":                         "more than one term",
 		`{__name__=~"engine:(grammar|transfer)"} + engine:queued`: "twice",
+		"engine:repeated + engine:rank0":                          "twice",
 		`engine:grammar + {__name__=~"engine:(transfer|total)"}`:  "not a gauge",
 	} {
 		_, _, err := selectMapping(families, mappingTerms(t, mapping))
@@ -261,7 +266,7 @@ engine:other{rank="2"} 1
 				}
 				require.Len(t, r.failures, 1)
 				assert.Contains(t, r.failures[0], test.want)
-				assert.Equal(t, max(test.timeout, test.parse), time.Since(start), "the wait must end at its deadline")
+				assert.Equal(t, max(test.timeout, test.parse), time.Since(start), "only work the scrape's context does not bound may outlast the deadline")
 				if test.want == hung && test.logs > 1 {
 					assert.Contains(t, r.logs[1], hung, "a failing wait must say why while it is still waiting")
 				}
@@ -321,8 +326,9 @@ engine:active `
 		{"selects a counter", queued, "engine:total", gauge + "X 0\n", noGauge, compared},
 		{"terms disagree", queued, "engine:queued + engine:idle", gauge + rank0, "evaluate mapping", compared},
 		{"not in the engine", queued, "engine:missing + engine:alsomissing", gauge + rank0, "engine emitted no series", compared},
+		{"single selector not in the engine", queued, "engine:missing", gauge + rank0, "engine emitted no series", compared},
 		{"not emitted", queued, sum, "", "did not emit", compared},
-		// The exporter would not start with these, so nothing may be scraped for them.
+		// The exporter would not start with these, so nothing may be sent for them.
 		{"syntax error", queued, "engine:queued +", "", "parse error", ""},
 		{"matching modifier", queued, "engine:queued + on() engine:grammar", "", "vector matching modifiers", ""},
 		{"offset", queued, "engine:queued offset 5m + engine:grammar", "", "time modifiers", ""},
@@ -334,8 +340,11 @@ engine:active `
 			synctest.Test(t, func(t *testing.T) {
 				ports := endpointPorts{inference: 1, engineMetrics: 2, exporter: 3}
 				var scrapes []string
+				var inferences atomic.Int32 // the held request runs in its own goroutine
 				client := &http.Client{Transport: roundTripFunc(func(req *http.Request) string {
 					switch req.URL.Port() {
+					case "1":
+						inferences.Add(1)
 					case "2":
 						// Scrapes take time, so a gate that stops pausing still reaches its deadline on the fake clock.
 						time.Sleep(time.Millisecond)
@@ -355,6 +364,11 @@ engine:active `
 					checkExporter(r, &profile.Profile{Signals: signals}, endpoints{client: client, host: "pod", ports: ports}, "test")
 				})
 				assert.Equal(t, test.scrapes, strings.Join(scrapes, ">"))
+				wantInferences := warmupCount + 1
+				if test.scrapes == "" {
+					wantInferences = 0
+				}
+				assert.EqualValues(t, wantInferences, inferences.Load(), "inference requests")
 				if test.want == "" {
 					assert.Empty(t, r.failures)
 					return

@@ -215,6 +215,7 @@ func checkExporter[T runner[T]](t T, prof *profile.Profile, ep endpoints, model 
 // waitForRunning polls the engine until the series the running mapping selects sum to > 0, so the
 // in-flight request is actually observable before the test scrapes.
 // It logs before the first attempt and then about once a second, so a slow scrape is not a silent wait.
+// The timeout governs which results are accepted: work that ctx does not bound, such as parsing, can return later.
 func waitForRunning(t reporter, scraper translator.Scraper, mapping string, timeout time.Duration) {
 	t.Helper()
 	terms := mappingTerms(t, mapping)
@@ -234,7 +235,6 @@ func waitForRunning(t reporter, scraper translator.Scraper, mapping string, time
 		if err == nil {
 			running, _, err = selectMapping(families, terms)
 		}
-		// Parsing a large scrape is not bounded by ctx, so the result can arrive after the deadline.
 		if err == nil && gaugeTotal(running) > 0 && time.Now().Before(deadline) {
 			return
 		}
@@ -300,8 +300,8 @@ func selectMapping(families map[string]*dto.MetricFamily, terms []*parser.Vector
 	}
 	gauge := dto.MetricType_GAUGE
 	fam := &dto.MetricFamily{Type: &gauge}
-	for _, key := range sortedKeys(sum) {
-		fam.Metric = append(fam.Metric, sum[key])
+	for _, m := range sum {
+		fam.Metric = append(fam.Metric, m)
 	}
 	return fam, true, nil
 }
@@ -326,15 +326,16 @@ func sumTerm(families map[string]*dto.MetricFamily, term *parser.VectorSelector,
 			if !hasGaugeValue(m) {
 				return nil, fmt.Errorf("term %q selects a %s sample without a gauge value", term, name)
 			}
+			// A repeat inside this term is reported as such before overlap with other terms, as in the exporter.
+			key := labelKey(m)
+			if _, dup := series[key]; dup {
+				return nil, fmt.Errorf("term %q selects the label set {%s} twice", term, key)
+			}
 			native := labels.FromMap(ls).String()
 			if counted[native] {
 				return nil, fmt.Errorf("native series %s is selected by more than one term", native)
 			}
 			counted[native] = true
-			key := labelKey(m)
-			if _, dup := series[key]; dup {
-				return nil, fmt.Errorf("term %q selects the label set {%s} twice", term, key)
-			}
 			series[key] = m
 		}
 	}
