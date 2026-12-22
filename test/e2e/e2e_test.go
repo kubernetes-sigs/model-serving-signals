@@ -120,7 +120,7 @@ func TestRealEngine(t *testing.T) {
 }
 
 // envPort reads a TCP port from the environment, falling back to the default.
-func envPort(t *testing.T, name string, fallback int32) int32 {
+func envPort(t *testing.T, name string, fallback int) int {
 	t.Helper()
 	value := os.Getenv(name)
 	if value == "" {
@@ -130,7 +130,7 @@ func envPort(t *testing.T, name string, fallback int32) int32 {
 	if err != nil || port < 1 || port > 65535 {
 		t.Fatalf("invalid %s %q: must be a TCP port", name, value)
 	}
-	return int32(port)
+	return port
 }
 
 // checkExporter proves the full scrape -> map -> emit path: for every signal
@@ -141,8 +141,8 @@ func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model stri
 	if len(prof.Signals) == 0 {
 		t.Fatal("profile declares no signals")
 	}
-	engineScraper := translator.NewHTTPScraperWithClient(ep.client, ep.host, int(ep.ports.engineMetrics), metricsPath)
-	exporterScraper := translator.NewHTTPScraperWithClient(ep.client, ep.host, int(ep.ports.exporter), metricsPath)
+	engineScraper := translator.NewHTTPScraperWithClient(ep.client, ep.host, ep.ports.engineMetrics, metricsPath)
+	exporterScraper := translator.NewHTTPScraperWithClient(ep.client, ep.host, ep.ports.exporter, metricsPath)
 	completionsURL := ep.inferenceURL("/v1/completions")
 
 	// Phase 1: let a batch of requests complete so histograms are populated.

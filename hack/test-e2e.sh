@@ -26,7 +26,6 @@ REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "${REPO_ROOT}"
 
 KIND_CLUSTER_NAME="model-serving-signals-e2e"
-KIND_CONFIG_FILE="${REPO_ROOT}/test/e2e/kind-config.yaml"
 POD_SPEC="${REPO_ROOT}/test/e2e/utils.go"
 # The Go pod spec is the single source for the default images; the
 # E2E_EXPORTER_IMAGE and E2E_DYNAMO_IMAGE environment variables override them.
@@ -53,7 +52,7 @@ done
 
 log "creating kind cluster ${KIND_CLUSTER_NAME}"
 kind delete cluster --name "${KIND_CLUSTER_NAME}" >/dev/null 2>&1 || true
-kind create cluster --name "${KIND_CLUSTER_NAME}" --config "${KIND_CONFIG_FILE}" --wait 120s
+kind create cluster --name "${KIND_CLUSTER_NAME}" --wait 120s
 
 log "building and loading exporter image ${EXPORTER_IMAGE}"
 # Set IMAGE on the command line: CI (e.g. Prow) exports its own IMAGE.
