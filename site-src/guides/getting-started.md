@@ -9,44 +9,76 @@ Deploy a model server with the `model-serving-signals` metrics exporter sidecar 
 
 ## **Steps**
 
+### Deploy
+
 Choose an option below:
 
-=== "vLLM (Mocker)"
+=== "Mocker"
 
-    1. Deploy the vLLM mocker with the `metrics-exporter` sidecar:
+    The mocker simulates a model server on CPU only, no GPU is needed. Choose the engine to simulate:
 
-        ```bash
-        kubectl apply -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/mocker/vllm/deployment.yaml
-        kubectl apply -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/mocker/vllm/service.yaml
-        ```
+    === "vLLM Mocker"
 
-    2. Wait for the pod to be ready:
+        1. Deploy the vLLM mocker with the `metrics-exporter` sidecar:
 
-        ```bash
-        kubectl wait --for=condition=Ready pod -l app=vllm-mocker --timeout=600s
-        ```
+            ```bash
+            kubectl apply -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/mocker/vllm/deployment.yaml
+            kubectl apply -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/mocker/vllm/service.yaml
+            ```
 
-    3. Port-forward the service endpoints (`:8000` for inference, `:9464` for contract metrics):
+        2. Wait for the pod to be ready:
 
-        ```bash
-        kubectl port-forward svc/vllm-mocker 8000:8000 9464:9464
-        ```
+            ```bash
+            kubectl wait --for=condition=Ready pod -l app=vllm-mocker --timeout=600s
+            ```
 
-    4. In another terminal, send a chat completions request:
+        3. Port-forward the service endpoints (`:8000` for inference, `:9464` for contract metrics):
 
-        ```bash
-        curl -s http://localhost:8000/v1/chat/completions \
-          -H "Content-Type: application/json" \
-          -d '{"model":"Qwen/Qwen3-0.6B","messages":[{"role":"user","content":"Hello!"}],"max_tokens":20}'
-        ```
+            ```bash
+            kubectl port-forward svc/vllm-mocker 8000:8000 9464:9464
+            ```
 
-    5. Query the metrics:
+    === "SGLang Mocker"
 
-        ```bash
-        curl -s http://localhost:9464/metrics | grep '^gen_ai_server_'
-        ```
+        1. Deploy the SGLang mocker with the `metrics-exporter` sidecar:
 
-        You should see the standardized contract metrics (`gen_ai_server_*`). See the [Model Server Contract](../overview/contract/index.md) for the full list of signals.
+            ```bash
+            kubectl apply -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/mocker/sglang/deployment.yaml
+            kubectl apply -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/mocker/sglang/service.yaml
+            ```
+
+        2. Wait for the pod to be ready:
+
+            ```bash
+            kubectl wait --for=condition=Ready pod -l app=sglang-mocker --timeout=600s
+            ```
+
+        3. Port-forward the service endpoints (`:8000` for inference, `:9464` for contract metrics):
+
+            ```bash
+            kubectl port-forward svc/sglang-mocker 8000:8000 9464:9464
+            ```
+
+    === "TensorRT-LLM Mocker"
+
+        1. Deploy the TensorRT-LLM mocker with the `metrics-exporter` sidecar:
+
+            ```bash
+            kubectl apply -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/mocker/trt-llm/deployment.yaml
+            kubectl apply -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/mocker/trt-llm/service.yaml
+            ```
+
+        2. Wait for the pod to be ready:
+
+            ```bash
+            kubectl wait --for=condition=Ready pod -l app=trt-llm-mocker --timeout=600s
+            ```
+
+        3. Port-forward the service endpoints (`:8000` for inference, `:9464` for contract metrics):
+
+            ```bash
+            kubectl port-forward svc/trt-llm-mocker 8000:8000 9464:9464
+            ```
 
 === "vLLM (GPU)"
 
@@ -55,7 +87,7 @@ Choose an option below:
         Verify the GPU on the node:
 
         ```bash
-        kubectl describe nodes | grep "nvidia.com/gpu:"
+        kubectl describe nodes | grep "nvidia.com/gpu"
         ```
 
     2. Deploy the sample vLLM server (`Qwen/Qwen2.5-0.5B-Instruct`) with the `metrics-exporter` sidecar and Service:
@@ -71,33 +103,31 @@ Choose an option below:
         kubectl wait --for=condition=Ready pod -l app=qwen2-5-0-5b --timeout=600s
         ```
 
-    4. Port-forward the inference endpoint:
+    4. Port-forward the service endpoints (`:8000` for inference, `:9464` for contract metrics):
 
         ```bash
-        kubectl port-forward deployment/qwen2-5-0-5b 8000:8000
+        kubectl port-forward svc/qwen2-5-0-5b-signals 8000:8000 9464:9464
         ```
 
-        In another terminal, send a chat completions request:
+### Send a Request and Query the Metrics
 
-        ```bash
-        curl -s http://localhost:8000/v1/chat/completions \
-          -H "Content-Type: application/json" \
-          -d '{"model":"Qwen/Qwen2.5-0.5B-Instruct","messages":[{"role":"user","content":"Hello!"}],"max_tokens":20}'
-        ```
+1. In another terminal, send a chat completions request:
 
-    5. Port-forward the contract metrics service:
+    ```bash
+    curl -s http://localhost:8000/v1/chat/completions \
+      -H "Content-Type: application/json" \
+      -d '{"model":"Qwen/Qwen2.5-0.5B-Instruct","messages":[{"role":"user","content":"Hello!"}],"max_tokens":20}'
 
-        ```bash
-        kubectl port-forward svc/qwen2-5-0-5b-signals 9464:9464
-        ```
+    ```
 
-        In another terminal, query the metrics:
+2. Query the metrics:
 
-        ```bash
-        curl -s http://localhost:9464/metrics | grep '^gen_ai_server_'
-        ```
+    ```bash
+    curl -s http://localhost:9464/metrics | grep '^gen_ai_server_'
+    ```
 
-        You should see the standardized contract metrics (`gen_ai_server_*`). See the [Model Server Contract](../overview/contract/index.md) for the full list of signals.
+    You should see the standardized contract metrics (`gen_ai_server_*`).  
+    See the [Model Server Contract](../overview/contract/index.md) for the full list of signals.
 
 ## **Next Steps**
 
@@ -105,12 +135,28 @@ Choose an option below:
 
 ## **Cleanup**
 
-=== "vLLM (Mocker)"
+=== "Mocker"
 
-    ```bash
-    kubectl delete -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/mocker/vllm/service.yaml --ignore-not-found
-    kubectl delete -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/mocker/vllm/deployment.yaml --ignore-not-found
-    ```
+    === "vLLM Mocker"
+
+        ```bash
+        kubectl delete -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/mocker/vllm/service.yaml --ignore-not-found
+        kubectl delete -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/mocker/vllm/deployment.yaml --ignore-not-found
+        ```
+
+    === "SGLang Mocker"
+
+        ```bash
+        kubectl delete -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/mocker/sglang/service.yaml --ignore-not-found
+        kubectl delete -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/mocker/sglang/deployment.yaml --ignore-not-found
+        ```
+
+    === "TensorRT-LLM Mocker"
+
+        ```bash
+        kubectl delete -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/mocker/trt-llm/service.yaml --ignore-not-found
+        kubectl delete -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/mocker/trt-llm/deployment.yaml --ignore-not-found
+        ```
 
 === "vLLM (GPU)"
 

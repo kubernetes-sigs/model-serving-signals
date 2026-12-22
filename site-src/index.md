@@ -34,7 +34,7 @@ Unmodified engines conform today through a lightweight exporter container in the
 same Pod; as engines adopt the contract natively, the exporter goes away.
 Consumers and the conformance suite only depend on the Pod's endpoints.
 
-See the [model server contract](overview/contract/index.md)
+See the [Model Server Contract](overview/contract/index.md)
 for the complete metric table, including standard names, types, units, semantics,
 and engine-specific metric mappings.
 

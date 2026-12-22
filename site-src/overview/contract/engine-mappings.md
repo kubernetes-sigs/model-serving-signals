@@ -1,6 +1,6 @@
 # Engine Mappings
 
-Each bundled engine profile maps the engine's native metrics onto the [model server contract](index.md). Kubernetes integrations such as routing,
+Each bundled engine profile maps the engine's native metrics onto the [Model Server Contract](index.md). Kubernetes integrations such as routing,
 autoscaling and dashboards work only with the contract metrics and do not depend on these mappings.
 
 === "vLLM"
