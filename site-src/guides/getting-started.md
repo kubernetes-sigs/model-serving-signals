@@ -59,9 +59,9 @@ Choose an option below:
             kubectl port-forward svc/sglang-mocker 8000:8000 9464:9464
             ```
 
-    === "TensorRT-LLM Mocker"
+    === "TRT-LLM Mocker"
 
-        1. Deploy the TensorRT-LLM mocker with the `metrics-exporter` sidecar:
+        1. Deploy the TRT-LLM mocker with the `metrics-exporter` sidecar:
 
             ```bash
             kubectl apply -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/mocker/trt-llm/deployment.yaml
@@ -151,7 +151,7 @@ Choose an option below:
         kubectl delete -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/mocker/sglang/deployment.yaml --ignore-not-found
         ```
 
-    === "TensorRT-LLM Mocker"
+    === "TRT-LLM Mocker"
 
         ```bash
         kubectl delete -f https://raw.githubusercontent.com/kubernetes-sigs/model-serving-signals/main/config/manifests/mocker/trt-llm/service.yaml --ignore-not-found
