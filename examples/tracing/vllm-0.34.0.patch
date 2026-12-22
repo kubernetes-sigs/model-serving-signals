@@ -1,0 +1,27 @@
+diff --git a/vllm/v1/engine/output_processor.py b/vllm/v1/engine/output_processor.py
+--- a/vllm/v1/engine/output_processor.py
++++ b/vllm/v1/engine/output_processor.py
+@@ -4,4 +4,5 @@
+ import asyncio
++import time
+ from collections import defaultdict, deque
+ from collections.abc import Iterable
+ from dataclasses import dataclass
+@@ -981,6 +982,16 @@
+             SpanAttributes.GEN_AI_REQUEST_ID: req_state.external_req_id,
+         }
+-
++
++        # Example only: single Linux host, same monotonic clock namespace.
++        # Convert the observed engine queue timestamp, not frontend arrival.
++        if metrics.queued_ts and not metrics.num_preemptions:
++            before = time.monotonic_ns()
++            unix_ns = time.time_ns()
++            after = time.monotonic_ns()
++            attributes["model_serving_signals.queue_start_unix_nano"] = (
++                round(metrics.queued_ts * 1e9) + unix_ns - (before + after) // 2
++            )
++
+         # Add optional request parameters
+         if req_state.top_p:
+             attributes[SpanAttributes.GEN_AI_REQUEST_TOP_P] = req_state.top_p

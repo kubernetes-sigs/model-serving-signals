@@ -1,0 +1,35 @@
+# Development example. Use a private endpoint and synthetic requests.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: ${env:MSS_LISTEN:-127.0.0.1:4317}
+
+processors:
+  # SGLang exports scheduler and tokenizer spans from different processes.
+  # Allow for request duration and both SDK export delays.
+  groupbytrace:
+    wait_duration: ${env:MSS_TRACE_WAIT:-45s}
+    num_traces: 1000
+  modelservingtrace:
+    services:
+      vllm:
+        engine: vllm
+        role: unified
+        model: trace-demo
+      sglang:
+        engine: sglang
+        role: unified
+        model: trace-demo
+
+exporters:
+  file:
+    path: ${env:MSS_OUTPUT:-/tmp/mss-traces.jsonl}
+    format: json
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [groupbytrace, modelservingtrace]
+      exporters: [file]

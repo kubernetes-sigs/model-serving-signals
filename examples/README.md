@@ -1,7 +1,11 @@
 # Examples
 
-Working examples of a model server running alongside the model-serving-signals
-metrics exporter.
+Working examples of model serving metrics and traces.
+
+## Inference request traces
+
+[`tracing/`](tracing/) builds an experimental OpenTelemetry Collector processor for vLLM and SGLang.
+It includes a sample configuration and a script to check streaming and non-streaming traces.
 
 ## vLLM + exporter sidecar
 
