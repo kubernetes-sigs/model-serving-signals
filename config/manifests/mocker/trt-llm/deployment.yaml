@@ -42,8 +42,6 @@ spec:
             httpGet:
               path: /health
               port: 8000
-            initialDelaySeconds: 5
-            periodSeconds: 2
         # CPU-only simulated engine: fakes inference and emits
         # engine-native metrics from its system server.
         - name: engine
@@ -71,8 +69,6 @@ spec:
             httpGet:
               path: /metrics
               port: 8081
-            initialDelaySeconds: 5
-            periodSeconds: 2
         # The metrics exporter sidecar
         - name: metrics-exporter
           image: us-central1-docker.pkg.dev/k8s-staging-images/model-serving-signals/metrics-exporter:main
@@ -88,5 +84,3 @@ spec:
             httpGet:
               path: /healthz
               port: 9464
-            initialDelaySeconds: 2
-            periodSeconds: 2
