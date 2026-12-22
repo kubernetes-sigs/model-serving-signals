@@ -6,8 +6,8 @@ with Qwen3-0.6B on one NVIDIA GPU (linux/amd64) and a metrics exporter sidecar.
 From the repository root, in your target namespace:
 
 ```sh
-kubectl apply -f examples/tokenspeed/deployment.yaml
-kubectl apply -f examples/tokenspeed/service.yaml
+kubectl apply -f config/manifests/tokenspeed/deployment.yaml
+kubectl apply -f config/manifests/tokenspeed/service.yaml
 kubectl rollout status deployment/tokenspeed --timeout=15m
 kubectl port-forward service/tokenspeed 8000:8000 9464:9464
 ```
@@ -23,4 +23,4 @@ curl -s http://localhost:9464/metrics
 
 The exporter scrapes the engine on loopback port 8001. TPOT uses decode time after the first token.
 
-Clean up with `kubectl delete -f examples/tokenspeed/`.
+Clean up with `kubectl delete -f config/manifests/tokenspeed/`.

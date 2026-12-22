@@ -5,7 +5,7 @@ autoscaling and dashboards work only with the contract metrics and do not depend
 
 === "vLLM"
 
-    Profile: [`vllm.yaml`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/catalog/profiles/vllm.yaml)
+    Profile: [`vllm.yaml`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/config/profiles/vllm.yaml)
 
     | Contract Signal | PromQL |
     | --- | --- |
@@ -18,7 +18,7 @@ autoscaling and dashboards work only with the contract metrics and do not depend
 
 === "SGLang"
 
-    Profile: [`sglang.yaml`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/catalog/profiles/sglang.yaml)
+    Profile: [`sglang.yaml`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/config/profiles/sglang.yaml)
 
     | Contract Signal | PromQL |
     | --- | --- |
@@ -36,7 +36,7 @@ autoscaling and dashboards work only with the contract metrics and do not depend
 
 === "TensorRT-LLM"
 
-    Profile: [`trt-llm.yaml`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/catalog/profiles/trt-llm.yaml)
+    Profile: [`trt-llm.yaml`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/config/profiles/trt-llm.yaml)
 
     | Contract Signal | PromQL |
     | --- | --- |
@@ -51,7 +51,7 @@ autoscaling and dashboards work only with the contract metrics and do not depend
 
 === "TokenSpeed"
 
-    Profile: [`tokenspeed.yaml`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/catalog/profiles/tokenspeed.yaml)
+    Profile: [`tokenspeed.yaml`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/config/profiles/tokenspeed.yaml)
 
     | Contract Signal | PromQL |
     | --- | --- |

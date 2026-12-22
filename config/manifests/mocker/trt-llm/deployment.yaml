@@ -1,0 +1,86 @@
+# Example: CPU-only Dynamo mocker simulating TensorRT-LLM with the model-serving-signals
+# metrics exporter running as a sidecar in a single pod.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trt-llm-mocker
+  labels:
+    app: trt-llm-mocker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: trt-llm-mocker
+  template:
+    metadata:
+      labels:
+        app: trt-llm-mocker
+    spec:
+      volumes:
+        - name: dynamo-kv
+          emptyDir: {}
+      containers:
+        # OpenAI-compatible frontend that routes inference to the mocker.
+        - name: frontend
+          image: nvcr.io/nvidia/ai-dynamo/dynamo-planner-nightly:20261103-e37f0b9
+          command:
+            - python3
+            - -m
+            - dynamo.frontend
+            - --http-port=8000
+            - --discovery-backend=file
+          env:
+            - name: DYN_FILE_KV
+              value: /dynamo-kv
+          volumeMounts:
+            - name: dynamo-kv
+              mountPath: /dynamo-kv
+          ports:
+            - name: inference
+              containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+        # CPU-only simulated engine: fakes inference and emits
+        # engine-native metrics from its system server.
+        - name: engine
+          image: nvcr.io/nvidia/ai-dynamo/dynamo-planner-nightly:20261103-e37f0b9
+          command:
+            - python3
+            - -m
+            - dynamo.mocker
+            - --model-path=Qwen/Qwen3-0.6B
+            - --engine-type=trtllm
+            - --discovery-backend=file
+            - --speedup-ratio=0.1
+          env:
+            - name: DYN_FILE_KV
+              value: /dynamo-kv
+            - name: DYN_SYSTEM_PORT
+              value: "8081"
+          volumeMounts:
+            - name: dynamo-kv
+              mountPath: /dynamo-kv
+          ports:
+            - name: engine-metrics
+              containerPort: 8081
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: 8081
+        # The metrics exporter sidecar
+        - name: metrics-exporter
+          image: us-central1-docker.pkg.dev/k8s-staging-images/model-serving-signals/metrics-exporter:main
+          args:
+            - --profile=/config/profiles/trt-llm.yaml
+            - --engine-host=localhost
+            - --engine-metrics-port=8081
+            - --exporter-metrics-port=9464
+          ports:
+            - name: contract
+              containerPort: 9464
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 9464

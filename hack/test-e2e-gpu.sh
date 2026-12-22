@@ -34,7 +34,7 @@ INFERENCE_ENGINE="$(printf '%s' "${INFERENCE_ENGINE:-vllm}" | tr '[:upper:]' '[:
 
 case "${INFERENCE_ENGINE}" in
   vllm)
-    MANIFEST="${REPO_ROOT}/examples/vllm"
+    MANIFEST="${REPO_ROOT}/config/manifests/vllm"
     DEPLOYMENT="qwen2-5-0-5b"
     MODEL="Qwen/Qwen2.5-0.5B-Instruct"
     ENGINE_METRICS_PORT=8000

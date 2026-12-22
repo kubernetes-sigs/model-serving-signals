@@ -15,7 +15,7 @@ cluster dropdown enabled.
 ## Prerequisites
 
 - The metrics-exporter running next to each model server. See the
-  [examples](https://github.com/kubernetes-sigs/model-serving-signals/tree/main/examples).
+  [examples](https://github.com/kubernetes-sigs/model-serving-signals/tree/main/config/manifests).
 - Prometheus scraping the exporter's `/metrics` endpoint (port `9464` by default), with `namespace` and `pod`
   labels attached to each target. Kubernetes pod or service discovery with the usual relabeling, or a Prometheus
   Operator `PodMonitor` or `ServiceMonitor`, adds them.

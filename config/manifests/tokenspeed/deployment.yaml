@@ -64,7 +64,7 @@ spec:
         - name: metrics-exporter
           image: us-central1-docker.pkg.dev/k8s-staging-images/model-serving-signals/metrics-exporter:main
           args:
-            - --profile=/catalog/profiles/tokenspeed.yaml
+            - --profile=/config/profiles/tokenspeed.yaml
             - --engine-host=127.0.0.1
             - --engine-metrics-port=8001
             - --exporter-metrics-port=9464

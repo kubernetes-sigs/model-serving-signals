@@ -59,7 +59,7 @@ import (
 
 const (
 	// go test runs in the package directory.
-	profilesDir    = "../../catalog/profiles"
+	profilesDir    = "../../config/profiles"
 	defaultEngines = "vllm sglang trt-llm"
 	warmupCount    = 5
 	scrapeTimeout  = 5 * time.Second
