@@ -62,7 +62,7 @@ spec:
               mountPath: /model-cache
         # CPU-only metrics sidecar; the inference container above requests the GPU.
         - name: metrics-exporter
-          image: us-central1-docker.pkg.dev/k8s-staging-images/model-serving-signals/metrics-exporter:main
+          image: registry.k8s.io/model-serving-signals/metrics-exporter:v0.1.0-rc.1
           args:
             - --profile=/config/profiles/tokenspeed.yaml
             - --engine-host=127.0.0.1
