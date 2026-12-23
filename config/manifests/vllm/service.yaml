@@ -10,7 +10,7 @@ spec:
   ports:
     - name: inference
       port: 8000
-      targetPort: 8000
+      targetPort: inference
     - name: contract
       port: 9464
       targetPort: contract

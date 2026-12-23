@@ -157,7 +157,7 @@ func mockerPod(t *testing.T, engine string) *corev1.Pod {
 				},
 				{
 					// Built by `make image-load` and loaded into the kind cluster.
-					Name:            "exporter",
+					Name:            "metrics-exporter",
 					Image:           envOr("E2E_EXPORTER_IMAGE", defaultExporterImage),
 					ImagePullPolicy: corev1.PullNever,
 					Args: []string{

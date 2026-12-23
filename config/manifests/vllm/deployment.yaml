@@ -30,14 +30,14 @@ spec:
             medium: Memory
             sizeLimit: "2Gi"
       containers:
-        # The model server. Exposes native Prometheus metrics on :8000/metrics.
         - name: engine
           image: vllm/vllm-openai:v0.31.0
           command: ["/bin/sh", "-c"]
           args:
             - "vllm serve Qwen/Qwen2.5-0.5B-Instruct --trust-remote-code --enable-chunked-prefill --max-num-batched-tokens 1024"
           ports:
-            - containerPort: 8000
+            - name: inference
+              containerPort: 8000
           resources:
             requests:
               cpu: "2"
@@ -55,9 +55,6 @@ spec:
               path: /health
               port: 8000
             periodSeconds: 5
-        # The metrics exporter sidecar. Scrapes the engine on localhost:8000,
-        # maps to contract signals via the vLLM profile baked into the image
-        # at /config/profiles, and serves the contract metrics on :9464.
         - name: metrics-exporter
           image: us-central1-docker.pkg.dev/k8s-staging-images/model-serving-signals/metrics-exporter:main
           args:
