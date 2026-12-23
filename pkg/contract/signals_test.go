@@ -23,43 +23,37 @@ import (
 	"k8s.io/component-base/metrics"
 )
 
-func TestPrometheusName(t *testing.T) {
+// TestNewSignal checks the names and the description that newSignal builds.
+// The signals registered in the contract are locked by TestSignalsGolden.
+func TestNewSignal(t *testing.T) {
 	tests := map[string]struct {
-		signal string
-		want   string
+		name               string
+		unit               string
+		metricType         otlptranslator.MetricType
+		wantPrometheusName string
+		wantMetricTypeName string
 	}{
-		"request duration gets unit suffix": {"gen_ai.server.request.duration", "gen_ai_server_request_duration_seconds"},
-		"time to first token":               {"gen_ai.server.time_to_first_token", "gen_ai_server_time_to_first_token_seconds"},
-		"unit gauge has no suffix":          {"gen_ai.server.request.queued", "gen_ai_server_request_queued"},
-		"ratio gauge gets ratio suffix":     {"gen_ai.server.kv_cache.utilization", "gen_ai_server_kv_cache_utilization_ratio"},
+		"request duration gets unit suffix": {"gen_ai.server.request.duration", "s", otlptranslator.MetricTypeHistogram, "gen_ai_server_request_duration_seconds", "histogram"},
+		"time to first token":               {"gen_ai.server.time_to_first_token", "s", otlptranslator.MetricTypeHistogram, "gen_ai_server_time_to_first_token_seconds", "histogram"},
+		"unit gauge has no suffix":          {"gen_ai.server.request.queued", "{request}", otlptranslator.MetricTypeGauge, "gen_ai_server_request_queued", "gauge"},
+		"ratio gauge gets ratio suffix":     {"gen_ai.server.kv_cache.utilization", "1", otlptranslator.MetricTypeGauge, "gen_ai_server_kv_cache_utilization_ratio", "gauge"},
+		"counter gets total suffix":         {"gen_ai.server.test.tokens", "{token}", otlptranslator.MetricTypeMonotonicCounter, "gen_ai_server_test_tokens_total", "counter"},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			signal, ok := Signals[tc.signal]
-			if !ok {
-				t.Fatalf("signal %s is not registered", tc.signal)
+			signal, err := newSignal(tc.name, tc.unit, tc.metricType, "Test signal.", metrics.ALPHA)
+			if err != nil {
+				t.Fatal(err)
 			}
-			if got := signal.PrometheusName; got != tc.want {
-				t.Errorf("PrometheusName = %s, want %s", got, tc.want)
+			if got := signal.PrometheusName; got != tc.wantPrometheusName {
+				t.Errorf("PrometheusName = %s, want %s", got, tc.wantPrometheusName)
+			}
+			if got := signal.MetricTypeName; got != tc.wantMetricTypeName {
+				t.Errorf("MetricTypeName = %s, want %s", got, tc.wantMetricTypeName)
+			}
+			if got, want := signal.Description, "[ALPHA] Test signal."; got != want {
+				t.Errorf("Description = %q, want %q", got, want)
 			}
 		})
-	}
-}
-
-func TestDescriptionHasStability(t *testing.T) {
-	signal := Signals["gen_ai.server.request.queued"]
-	want := "[ALPHA] Number of requests admitted by the server but not yet scheduled into a batch."
-	if got := signal.Description; got != want {
-		t.Errorf("Description = %q, want %q", got, want)
-	}
-}
-
-func TestCounterSignal(t *testing.T) {
-	signal, err := newSignal("gen_ai.server.test.tokens", "{token}", otlptranslator.MetricTypeMonotonicCounter, "Test token counter.", metrics.ALPHA)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if signal.PrometheusName != "gen_ai_server_test_tokens_total" || signal.MetricTypeName != "counter" {
-		t.Errorf("PrometheusName = %s, MetricTypeName = %s; want gen_ai_server_test_tokens_total, counter", signal.PrometheusName, signal.MetricTypeName)
 	}
 }
