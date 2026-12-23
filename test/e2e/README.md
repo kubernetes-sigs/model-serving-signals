@@ -22,10 +22,6 @@ One pod, built in Go by `mockerPod` in [`utils.go`](utils.go), serves every engi
 | `engine` | [Dynamo mocker](https://docs.nvidia.com/dynamo/knowledge-base/concepts/simulation/kubernetes-mocker), emits engine-native metrics per `--engine-type` | 8081 |
 | `metrics-exporter` | exporter under test | 9464 |
 
-The image is a pinned `dynamo-planner-nightly` tag, because no stable release
-includes [ai-dynamo/dynamo#17200](https://github.com/ai-dynamo/dynamo/pull/17200)
-yet. That PR aligns the mocker's metrics with the real engines.
-
 ## Running
 
 ```sh

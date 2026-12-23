@@ -56,8 +56,7 @@ const (
 // Images default to these tags; hack/test-e2e.sh reads them from here to load
 // them into kind. E2E_DYNAMO_IMAGE and E2E_EXPORTER_IMAGE override them.
 const (
-	// A nightly, because no stable Dynamo release includes ai-dynamo/dynamo#17200 yet.
-	defaultDynamoImage   = "nvcr.io/nvidia/ai-dynamo/dynamo-planner-nightly:20261103-e37f0b9"
+	defaultDynamoImage   = "nvcr.io/nvidia/ai-dynamo/dynamo-planner:1.8.0"
 	defaultExporterImage = "model-serving-signals/exporter:dev"
 )
 
