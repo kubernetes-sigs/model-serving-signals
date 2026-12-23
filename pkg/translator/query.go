@@ -52,6 +52,8 @@ func newMapping(signal *contract.Signal, source string) (mapping, error) {
 		}
 	}
 	// Adding histograms would need identical bucket boundaries on every term, which no profile needs yet.
+	// Counters can reset separately, and rate() would read a drop in their sum as a reset of the whole total and
+	// count the terms that did not reset again.
 	if len(terms) > 1 && signal.Type != otlptranslator.MetricTypeGauge {
 		return mapping{}, fmt.Errorf("signal '%s': a sum of selectors is supported for only gauge signals", signal.Name)
 	}

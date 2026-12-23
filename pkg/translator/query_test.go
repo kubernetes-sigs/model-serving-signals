@@ -278,6 +278,22 @@ func TestNewRejectsInvalidPromQL(t *testing.T) {
 	}
 }
 
+// A counter signal takes one selector, whether the other terms are counters or gauges.
+func TestNewMappingRejectsCounterSums(t *testing.T) {
+	_, err := newMapping(testCounterSignal, "engine:prompt_tokens_total")
+	require.NoError(t, err)
+	for _, expression := range []string{
+		"engine:prompt_tokens_total + engine:generation_tokens_total",
+		"engine:prompt_tokens_total + engine:queued",
+	} {
+		t.Run(expression, func(t *testing.T) {
+			_, err := newMapping(testCounterSignal, expression)
+			require.ErrorContains(t, err, "only gauge signals")
+			require.ErrorContains(t, err, testCounterSignal.Name)
+		})
+	}
+}
+
 // sumExposition holds gauges that report parts of one quantity per rank, as SGLang's waiting and grammar queues do.
 const sumExposition = `# TYPE engine:queued gauge
 engine:queued{model="a",rank="0",priority=""} 5
