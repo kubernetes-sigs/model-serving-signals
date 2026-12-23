@@ -1,6 +1,3 @@
-# Exposes the inference endpoint (:8000) and the contract metrics endpoint
-# (:9464) served by the exporter sidecar, so a Prometheus scraper can collect
-# the engine-agnostic signals.
 apiVersion: v1
 kind: Service
 metadata:
