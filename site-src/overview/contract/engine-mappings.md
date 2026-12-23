@@ -1,6 +1,6 @@
 # Engine Mappings
 
-Each bundled engine profile maps the engine's native metrics onto the [model server contract](index.md). Kubernetes integrations such as routing,
+Each bundled engine profile maps the engine's native metrics onto the [Model Server Contract](index.md). Kubernetes integrations such as routing,
 autoscaling and dashboards work only with the contract metrics and do not depend on these mappings.
 
 === "vLLM"
@@ -34,7 +34,7 @@ autoscaling and dashboards work only with the contract metrics and do not depend
     Remove or rename that key.
     A custom profile that selects its value, for example `sglang:num_queue_reqs{priority="gold"}`, works only if the value never matches a real priority, because SGLang writes each breakdown under the same label and a matching one overwrites the total.
 
-=== "TensorRT-LLM"
+=== "TRT-LLM"
 
     Profile: [`trt-llm.yaml`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/config/profiles/trt-llm.yaml)
 
@@ -47,7 +47,7 @@ autoscaling and dashboards work only with the contract metrics and do not depend
     | `gen_ai.server.request.running` | `trtllm_num_requests_running` |
     | `gen_ai.server.kv_cache.utilization` | `trtllm_kv_cache_utilization` |
 
-    TensorRT-LLM emits `trtllm_kv_cache_utilization` only when `enable_iter_perf_stats: true` is set in the `trtllm-serve --config` file (default false). Without it the exporter has no native metric to translate and the signal is missing.
+    TRT-LLM emits `trtllm_kv_cache_utilization` only when `enable_iter_perf_stats: true` is set in the `trtllm-serve --config` file (default false). Without it the exporter has no native metric to translate and the signal is missing.
 
 === "TokenSpeed"
 
