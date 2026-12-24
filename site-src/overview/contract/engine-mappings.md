@@ -14,6 +14,7 @@ autoscaling and dashboards work only with the contract metrics and do not depend
     | `gen_ai.server.time_per_output_token` | `vllm:request_time_per_output_token_seconds` |
     | `gen_ai.server.request.queued` | `vllm:num_requests_waiting` |
     | `gen_ai.server.request.running` | `vllm:num_requests_running` |
+    | `gen_ai.server.request.phase.duration` | — |
     | `gen_ai.server.kv_cache.utilization` | `vllm:kv_cache_usage_perc` |
 
 === "SGLang"
@@ -27,6 +28,7 @@ autoscaling and dashboards work only with the contract metrics and do not depend
     | `gen_ai.server.time_per_output_token` | `sglang:request_time_per_output_token_seconds` |
     | `gen_ai.server.request.queued` | `sglang:num_queue_reqs{priority=""}` |
     | `gen_ai.server.request.running` | `sglang:num_running_reqs{priority=""}` |
+    | `gen_ai.server.request.phase.duration` | — |
     | `gen_ai.server.kv_cache.utilization` | — |
 
     SGLang's request gauges select `priority=""`, the total that SGLang reports alongside a per-priority breakdown when [`--enable-priority-scheduling`](https://docs.sglang.io/docs/advanced_features/server_arguments#memory-and-scheduling) is set.
@@ -45,6 +47,7 @@ autoscaling and dashboards work only with the contract metrics and do not depend
     | `gen_ai.server.time_per_output_token` | `trtllm_time_per_output_token_seconds` |
     | `gen_ai.server.request.queued` | `trtllm_num_requests_waiting` |
     | `gen_ai.server.request.running` | `trtllm_num_requests_running` |
+    | `gen_ai.server.request.phase.duration` | — |
     | `gen_ai.server.kv_cache.utilization` | `trtllm_kv_cache_utilization` |
 
     TRT-LLM emits `trtllm_kv_cache_utilization` only when `enable_iter_perf_stats: true` is set in the `trtllm-serve --config` file (default false). Without it the exporter has no native metric to translate and the signal is missing.
@@ -60,4 +63,5 @@ autoscaling and dashboards work only with the contract metrics and do not depend
     | `gen_ai.server.time_per_output_token` | `tokenspeed:decode_time_per_output_token_seconds` |
     | `gen_ai.server.request.queued` | `tokenspeed:num_requests_waiting` |
     | `gen_ai.server.request.running` | — |
+    | `gen_ai.server.request.phase.duration` | — |
     | `gen_ai.server.kv_cache.utilization` | — |

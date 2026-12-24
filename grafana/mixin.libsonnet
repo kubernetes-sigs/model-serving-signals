@@ -128,7 +128,8 @@ local prometheus = g.query.prometheus;
       ),
 
     // Histogram: quantile from the bucket counters' rate, per workload.
-    local latencyPanel(title, description, metric) =
+    // latencyPanel plots histogram quantiles per workload, and per value of each label in splitBy.
+    local latencyPanel(title, description, metric, splitBy=[]) =
       panel(
         title,
         description + ' One line per workload and percentile, since engines use different histogram buckets.',
@@ -136,8 +137,8 @@ local prometheus = g.query.prometheus;
         [
           target(
             'histogram_quantile(%g, sum by (%s) (rate(%s_bucket{%s}[$__rate_interval])))'
-            % [q, by(workloadLabels + ['le']), metric, selector],
-            '%s p%g' % [workloadLegend, q * 100],
+            % [q, by(workloadLabels + splitBy + ['le']), metric, selector],
+            std.join(' ', [workloadLegend] + ['{{%s}}' % l for l in splitBy] + ['p%g' % (q * 100)]),
           )
           for q in cfg.latencyQuantiles
         ],
@@ -192,6 +193,12 @@ local prometheus = g.query.prometheus;
             'Time per output token',
             'Average time per output token after the first token (gen_ai.server.time_per_output_token).',
             'gen_ai_server_time_per_output_token_seconds',
+          ),
+          latencyPanel(
+            'Request phase duration',
+            'Time a request spends in each phase: queue, prefill or decode (gen_ai.server.request.phase.duration). Quantiles are per phase.',
+            'gen_ai_server_request_phase_duration_seconds',
+            ['gen_ai_inference_phase'],
           ),
           row.new('Per pod'),
           panel(
