@@ -26,6 +26,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"time"
 
@@ -39,8 +40,9 @@ import (
 	"sigs.k8s.io/model-serving-signals/pkg/profile"
 )
 
-// converter turns one native metric family into the Prometheus metrics for a contract signal.
-type converter func(signal *contract.Signal, family *dto.MetricFamily) ([]prometheus.Metric, error)
+// converter turns one native metric family into the Prometheus metrics for a contract signal,
+// adding the given contract attribute labels to every series.
+type converter func(signal *contract.Signal, attributes prometheus.Labels, family *dto.MetricFamily) ([]prometheus.Metric, error)
 
 // converterFor resolves the converter for a contract signal from its instrument type.
 func converterFor(signal *contract.Signal) (converter, error) {
@@ -55,12 +57,14 @@ func converterFor(signal *contract.Signal) (converter, error) {
 	return nil, fmt.Errorf("unsupported signal %s", signal)
 }
 
-// mapping binds a contract signal to the engine's native metric that provides it.
+// mapping binds a contract signal, or one attribute combination of it, to the engine's native metric that provides it.
 type mapping struct {
-	signal   *contract.Signal
-	native   string
-	convert  converter
-	selector *parser.VectorSelector
+	signal *contract.Signal
+	// attributes holds the contract attribute values the mapping sets, keyed by Prometheus label name.
+	attributes prometheus.Labels
+	native     string
+	convert    converter
+	selector   *parser.VectorSelector
 }
 
 // Collector is a prometheus.Collector that exposes an engine's metrics as contract signals.
@@ -90,14 +94,15 @@ func New(ctx context.Context, scraper Scraper, engineProfile *profile.Profile, t
 	for _, opt := range opts {
 		opt(c)
 	}
+	profileMappings, err := engineProfile.Mappings()
+	if err != nil {
+		return nil, fmt.Errorf("profile '%s': %w", engineProfile.Name, err)
+	}
+	provided := make(map[string]bool, len(profileMappings))
 	var errs []error
-	for _, signal := range contract.Signals {
-		promQL, ok := engineProfile.PromQL(signal)
-		if !ok {
-			c.logger.V(1).Info("profile does not provide contract signal", "profile", engineProfile.Name, "signal", signal)
-			continue
-		}
-		m, err := newMapping(signal, promQL)
+	for _, pm := range profileMappings {
+		provided[pm.Signal.Name] = true
+		m, err := newMapping(pm)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("profile '%s': %w", engineProfile.Name, err))
 			continue
@@ -106,6 +111,11 @@ func New(ctx context.Context, scraper Scraper, engineProfile *profile.Profile, t
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
+	}
+	for _, signal := range contract.Signals {
+		if !provided[signal.Name] {
+			c.logger.V(1).Info("profile does not provide contract signal", "profile", engineProfile.Name, "signal", signal)
+		}
 	}
 	return c, nil
 }
@@ -124,8 +134,13 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 		c.logger.Error(err, "failed to scrape engine metrics")
 		return
 	}
+	// Mappings of the same signal emit into one metric family, so series must be unique across all of them.
+	seen := make(map[string]map[string]struct{})
 	for _, m := range c.mappings {
-		metrics, err := m.selectMetrics(families)
+		if seen[m.signal.Name] == nil {
+			seen[m.signal.Name] = make(map[string]struct{})
+		}
+		metrics, err := m.selectMetrics(families, seen[m.signal.Name])
 		if err != nil {
 			c.logger.Error(err, "failed to convert native metric", "signal", m.signal.Name, "native", m.native)
 			continue
@@ -142,11 +157,11 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 
 // convertHistogram re-emits a native Prometheus histogram under the contract signal's name,
 // preserving the native label set and bucket boundaries.
-func convertHistogram(signal *contract.Signal, family *dto.MetricFamily) ([]prometheus.Metric, error) {
+func convertHistogram(signal *contract.Signal, attributes prometheus.Labels, family *dto.MetricFamily) ([]prometheus.Metric, error) {
 	if err := expectType(signal, family, dto.MetricType_HISTOGRAM); err != nil {
 		return nil, err
 	}
-	return perSample(signal, family, func(desc *prometheus.Desc, m *dto.Metric) (prometheus.Metric, error) {
+	return perSample(signal, attributes, family, func(desc *prometheus.Desc, m *dto.Metric) (prometheus.Metric, error) {
 		h := m.GetHistogram()
 		if h == nil {
 			return nil, fmt.Errorf("native metric '%s' has a sample without histogram data", family.GetName())
@@ -164,11 +179,11 @@ func convertHistogram(signal *contract.Signal, family *dto.MetricFamily) ([]prom
 }
 
 // convertGauge re-emits a native gauge under the contract signal's name.
-func convertGauge(signal *contract.Signal, family *dto.MetricFamily) ([]prometheus.Metric, error) {
+func convertGauge(signal *contract.Signal, attributes prometheus.Labels, family *dto.MetricFamily) ([]prometheus.Metric, error) {
 	if err := expectType(signal, family, dto.MetricType_GAUGE); err != nil {
 		return nil, err
 	}
-	return perSample(signal, family, func(desc *prometheus.Desc, m *dto.Metric) (prometheus.Metric, error) {
+	return perSample(signal, attributes, family, func(desc *prometheus.Desc, m *dto.Metric) (prometheus.Metric, error) {
 		if m.GetGauge() == nil {
 			return nil, fmt.Errorf("native metric '%s' has a sample without gauge data", family.GetName())
 		}
@@ -178,11 +193,11 @@ func convertGauge(signal *contract.Signal, family *dto.MetricFamily) ([]promethe
 
 // convertCounter re-emits a native counter under the contract signal's name. The value stays the engine's
 // running total, so an engine restart shows up as a counter reset.
-func convertCounter(signal *contract.Signal, family *dto.MetricFamily) ([]prometheus.Metric, error) {
+func convertCounter(signal *contract.Signal, attributes prometheus.Labels, family *dto.MetricFamily) ([]prometheus.Metric, error) {
 	if err := expectType(signal, family, dto.MetricType_COUNTER); err != nil {
 		return nil, err
 	}
-	return perSample(signal, family, func(desc *prometheus.Desc, m *dto.Metric) (prometheus.Metric, error) {
+	return perSample(signal, attributes, family, func(desc *prometheus.Desc, m *dto.Metric) (prometheus.Metric, error) {
 		if m.GetCounter() == nil {
 			return nil, fmt.Errorf("native metric '%s' has a sample without counter data", family.GetName())
 		}
@@ -202,12 +217,15 @@ func expectType(signal *contract.Signal, family *dto.MetricFamily, accepted ...d
 		family.GetName(), got, signal.MetricTypeName, signal.Name)
 }
 
-// perSample builds one contract metric per native sample, carrying over the sample's non-empty labels.
-func perSample(signal *contract.Signal, family *dto.MetricFamily,
+// perSample builds one contract metric per native sample, carrying over the sample's non-empty labels
+// and adding the contract attribute labels. Callers must have rejected native labels that clash with them.
+func perSample(signal *contract.Signal, attributes prometheus.Labels, family *dto.MetricFamily,
 	build func(desc *prometheus.Desc, m *dto.Metric) (prometheus.Metric, error)) ([]prometheus.Metric, error) {
 	metrics := make([]prometheus.Metric, 0, len(family.GetMetric()))
 	for _, m := range family.GetMetric() {
-		desc := prometheus.NewDesc(signal.PrometheusName, signal.Description, nil, labelsOf(m))
+		labels := labelsOf(m)
+		maps.Copy(labels, attributes)
+		desc := prometheus.NewDesc(signal.PrometheusName, signal.Description, nil, labels)
 		metric, err := build(desc, m)
 		if err != nil {
 			return nil, fmt.Errorf("building '%s': %w", signal.Name, err)
@@ -218,8 +236,8 @@ func perSample(signal *contract.Signal, family *dto.MetricFamily,
 }
 
 // labelsOf returns a native sample's labels as Prometheus const labels.
-// Empty values are equivalent to absent labels in Prometheus; mapping engine label names onto contract attributes
-// (e.g. model_name -> gen_ai.request.model) is a profile concern to be added later.
+// Empty values are equivalent to absent labels in Prometheus. Contract attributes set by the profile are added
+// by perSample; renaming native labels onto contract attributes (e.g. model_name -> gen_ai.request.model) is not supported yet.
 func labelsOf(m *dto.Metric) prometheus.Labels {
 	labels := make(prometheus.Labels, len(m.GetLabel()))
 	for _, l := range m.GetLabel() {
