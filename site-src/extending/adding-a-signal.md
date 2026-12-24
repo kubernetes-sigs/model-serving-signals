@@ -4,6 +4,9 @@ A *signal* is one engine-agnostic metric in the contract, named with OpenTelemet
 (e.g. `gen_ai.server.request.duration`). The exporter re-exposes each signal in Prometheus format, with the
 OTel-to-Prometheus naming rules applied automatically (`gen_ai_server_request_duration_seconds`).
 
+The contract takes a signal once at least two engines can express it. A metric that only one engine has is
+not a standard yet, so open an issue for it instead.
+
 Adding a signal touches the following places:
 
 | Step | Where | When |
@@ -48,11 +51,10 @@ and tested across engines.
 profile validation, the translator and the tests all go through it, so a signal not listed there does not
 exist.
 
-Run `go test ./pkg/contract/` and extend `TestPrometheusName` with the expected Prometheus name. If the
-golden snapshot changed, regenerate it with `make update-contract-golden` and commit the updated
-`pkg/contract/testdata/signals.yaml`; review the diff, since that file is the reviewed snapshot of the
-contract. The name is derived by `github.com/prometheus/otlptranslator` (dots become underscores, the
-unit becomes a suffix, counters get `_total`), so the test documents what consumers will see.
+Run `make update-contract-golden` and commit the updated `pkg/contract/testdata/signals.yaml`; review the
+diff, since that file is the reviewed snapshot of the contract. Check the Prometheus name in it, which is
+what consumers will see: `github.com/prometheus/otlptranslator` derives it from the signal's name and unit
+(dots become underscores, the unit becomes a suffix, counters get `_total`).
 
 ## 2. Map the signal in the engine profiles
 
@@ -115,8 +117,9 @@ to add the panel, render the dashboard and update the dashboard guide.
 
 ## Checklist
 
+- [ ] At least two engines can express the signal
 - [ ] Signal declared in `pkg/contract/signals.go` `init()` via `mustRegister(newSignalFromGenAiInstrument(...))` or `mustRegister(newSignal(...))` with a stability level
-- [ ] `TestPrometheusName` covers the new Prometheus name
+- [ ] `pkg/contract/testdata/signals.yaml` regenerated, with the expected Prometheus name
 - [ ] Mapped in every `config/profiles/*.yaml` whose engine provides it
 - [ ] The translator re-emits the signal's instrument type, or a new converter was added with a test
 - [ ] `make test-e2e` passes and the signal appears as a subtest
