@@ -20,11 +20,7 @@ One pod, built in Go by `mockerPod` in [`utils.go`](utils.go), serves every engi
 | --- | --- | --- |
 | `frontend` | Dynamo OpenAI-compatible frontend (inference) | 8000 |
 | `engine` | [Dynamo mocker](https://docs.nvidia.com/dynamo/knowledge-base/concepts/simulation/kubernetes-mocker), emits engine-native metrics per `--engine-type` | 8081 |
-| `exporter` | exporter under test | 9464 |
-
-The image is a pinned `dynamo-planner-nightly` tag, because no stable release
-includes [ai-dynamo/dynamo#17200](https://github.com/ai-dynamo/dynamo/pull/17200)
-yet. That PR aligns the mocker's metrics with the real engines.
+| `metrics-exporter` | exporter under test | 9464 |
 
 ## Running
 
@@ -61,7 +57,7 @@ A manual workflow validates the exporter against a real engine on a GPU cluster 
 make test-e2e-gpu
 ```
 
-`hack/test-e2e-gpu.sh` deploys the selected example from `examples/`, replaces its exporter image, waits for the rollout, and runs `TestRealEngine`, which reuses the same comparison as the CPU suite. The namespace it creates is deleted on exit.
+`hack/test-e2e-gpu.sh` deploys the selected example from `config/manifests/`, replaces its exporter image, waits for the rollout, and runs `TestRealEngine`, which reuses the same comparison as the CPU suite. The namespace it creates is deleted on exit.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -73,8 +69,8 @@ make test-e2e-gpu
 
 ## Adding an engine
 
-1. Add `catalog/profiles/<engine>.yaml`.
+1. Add `config/profiles/<engine>.yaml`.
 2. Map it to the mocker's `--engine-type` in `mockerEngineTypes` in
    `utils.go`.
 3. Add it to `defaultEngines` in `e2e_test.go`.
-4. For a real GPU example, add it under `examples/<engine>/` and a case to `hack/test-e2e-gpu.sh` after verifying it on a real cluster.
+4. For a real GPU example, add it under `config/manifests/<engine>/` and a case to `hack/test-e2e-gpu.sh` after verifying it on a real cluster.

@@ -56,8 +56,7 @@ const (
 // Images default to these tags; hack/test-e2e.sh reads them from here to load
 // them into kind. E2E_DYNAMO_IMAGE and E2E_EXPORTER_IMAGE override them.
 const (
-	// A nightly, because no stable Dynamo release includes ai-dynamo/dynamo#17200 yet.
-	defaultDynamoImage   = "nvcr.io/nvidia/ai-dynamo/dynamo-planner-nightly:20261103-e37f0b9"
+	defaultDynamoImage   = "nvcr.io/nvidia/ai-dynamo/dynamo-planner:1.8.0"
 	defaultExporterImage = "model-serving-signals/exporter:dev"
 )
 
@@ -157,11 +156,11 @@ func mockerPod(t *testing.T, engine string) *corev1.Pod {
 				},
 				{
 					// Built by `make image-load` and loaded into the kind cluster.
-					Name:            "exporter",
+					Name:            "metrics-exporter",
 					Image:           envOr("E2E_EXPORTER_IMAGE", defaultExporterImage),
 					ImagePullPolicy: corev1.PullNever,
 					Args: []string{
-						"--profile=/catalog/profiles/" + engine + ".yaml",
+						"--profile=/config/profiles/" + engine + ".yaml",
 						"--engine-host=localhost",
 						"--engine-metrics-port=8081",
 						"--exporter-metrics-port=9464",
@@ -304,9 +303,9 @@ func (c *cluster) dumpPod(ctx context.Context, t *testing.T, name string) {
 
 // endpointPorts groups the three container ports the e2e test reaches.
 type endpointPorts struct {
-	inference     int32
-	engineMetrics int32
-	exporter      int32
+	inference     int
+	engineMetrics int
+	exporter      int
 }
 
 // endpoints addresses one pod's container ports through the API server's
@@ -342,7 +341,7 @@ func (c *cluster) endpointsWithPorts(t *testing.T, pod string, ports endpointPor
 	}
 }
 
-func (e endpoints) url(port int32, path string) string {
+func (e endpoints) url(port int, path string) string {
 	return fmt.Sprintf("http://%s:%d%s", e.host, port, path)
 }
 

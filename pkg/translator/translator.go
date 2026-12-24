@@ -49,6 +49,8 @@ func converterFor(signal *contract.Signal) (converter, error) {
 		return convertHistogram, nil
 	case otlptranslator.MetricTypeGauge:
 		return convertGauge, nil
+	case otlptranslator.MetricTypeMonotonicCounter:
+		return convertCounter, nil
 	}
 	return nil, fmt.Errorf("unsupported signal %s", signal)
 }
@@ -171,6 +173,20 @@ func convertGauge(signal *contract.Signal, family *dto.MetricFamily) ([]promethe
 			return nil, fmt.Errorf("native metric '%s' has a sample without gauge data", family.GetName())
 		}
 		return prometheus.NewConstMetric(desc, prometheus.GaugeValue, m.GetGauge().GetValue())
+	})
+}
+
+// convertCounter re-emits a native counter under the contract signal's name. The value stays the engine's
+// running total, so an engine restart shows up as a counter reset.
+func convertCounter(signal *contract.Signal, family *dto.MetricFamily) ([]prometheus.Metric, error) {
+	if err := expectType(signal, family, dto.MetricType_COUNTER); err != nil {
+		return nil, err
+	}
+	return perSample(signal, family, func(desc *prometheus.Desc, m *dto.Metric) (prometheus.Metric, error) {
+		if m.GetCounter() == nil {
+			return nil, fmt.Errorf("native metric '%s' has a sample without counter data", family.GetName())
+		}
+		return prometheus.NewConstMetric(desc, prometheus.CounterValue, m.GetCounter().GetValue())
 	})
 }
 
