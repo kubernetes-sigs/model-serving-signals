@@ -47,14 +47,14 @@ This document defines the process for releasing Model Serving Signals.
 2. If you already have the repo cloned, ensure it’s up-to-date and your local branch is clean.
 
 3. Release Branch Handling:
-   - For the first Release Candidate of a version:
+   - For the first Release Candidate of a version:  
      Create a new release branch from the `main` branch. The branch should be named `release-${MAJOR}.${MINOR}`, for example, `release-0.1`:
 
      ```shell
      git checkout -b release-${MAJOR}.${MINOR}
      ```
 
-   - For a subsequent Release Candidate, or a Major, Minor or Patch Release:
+   - For a subsequent Release Candidate, or a Major, Minor or Patch Release:  
      A release branch should already exist. In this case, check out the existing branch:
 
      ```shell
@@ -129,7 +129,7 @@ This document defines the process for releasing Model Serving Signals.
     ```
 
 9. Pushing the tag triggers Prow to build and publish the container image to the [staging registry][].
-10. Submit a PR against [k8s.io][] to add the staging image tag and SHA to [`k8s-staging-model-serving-signals/images.yaml`][yaml].
+10. Submit a PR against [k8s.io][] to add the staging image tag and SHA to [`k8s-staging-model-serving-signals/images.yaml`][yaml].  
     This will promote the image to the production registry, e.g. `registry.k8s.io/model-serving-signals/metrics-exporter:v${MAJOR}.${MINOR}.${PATCH}`.
     1. Collect the release image digest from the staging registry:
        ```shell
