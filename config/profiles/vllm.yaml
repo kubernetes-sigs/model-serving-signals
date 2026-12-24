@@ -11,3 +11,8 @@ signals:
   gen_ai.server.request.queued: vllm:num_requests_waiting # gauge
   gen_ai.server.request.running: vllm:num_requests_running # gauge
   gen_ai.server.kv_cache.utilization: vllm:kv_cache_usage_perc # gauge, 0-1 despite the "_perc" name
+  # vLLM adds a request's input tokens once, in the step that returns its first token, and output tokens in every step.
+  gen_ai.server.usage.input_tokens: vllm:prompt_tokens_total # counter
+  gen_ai.server.usage.cache_read.input_tokens: vllm:prompt_tokens_cached_total # counter, local and external cache hits
+  gen_ai.server.usage.computed.input_tokens: vllm:prompt_tokens_by_source_total{source="local_compute"} # counter
+  gen_ai.server.usage.output_tokens: vllm:generation_tokens_total # counter

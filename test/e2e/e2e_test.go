@@ -34,11 +34,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -48,6 +50,7 @@ import (
 
 	dto "github.com/prometheus/client_model/go"
 	"github.com/prometheus/common/model"
+	"github.com/prometheus/otlptranslator"
 	"github.com/prometheus/prometheus/model/labels"
 	"github.com/prometheus/prometheus/promql/parser"
 	"github.com/stretchr/testify/assert"
@@ -181,6 +184,11 @@ func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model stri
 	if err != nil {
 		t.Fatalf("scrape exporter: %v", err)
 	}
+	// The in-flight request keeps adding to the counters, so they are bounded by a second engine scrape.
+	nativeAfter, err := engineScraper.Scrape(ctx)
+	if err != nil {
+		t.Fatalf("scrape engine after the exporter: %v", err)
+	}
 
 	for signalName, mapping := range prof.Signals {
 		signal, ok := contract.Signals[signalName]
@@ -198,6 +206,13 @@ func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model stri
 			contractFam, ok := emitted[contractName]
 			if !ok {
 				t.Fatalf("exporter did not emit contract metric %q", contractName)
+			}
+			if signal.Type == otlptranslator.MetricTypeMonotonicCounter {
+				nativeAfterFam, _ := selectNative(nativeAfter, parseSelector(t, mapping))
+				if err := checkCounter(nativeFam, contractFam, nativeAfterFam); err != nil {
+					t.Error(err)
+				}
+				return
 			}
 			compareFamilies(t, signal, nativeFam, contractFam)
 		})
@@ -415,6 +430,23 @@ func compareFamilies(t *testing.T, signal *contract.Signal, native, emitted *dto
 	for key, nm := range n {
 		compareSeries(t, signal, key, nm, e[key])
 	}
+}
+
+// checkCounter reports the emitted series that do not lie between two native scrapes, one taken before the exporter's
+// scrape and one after it.
+func checkCounter(before, emitted, after *dto.MetricFamily) error {
+	b, e, a := seriesByLabels(before), seriesByLabels(emitted), seriesByLabels(after)
+	if native, got := sortedKeys(b), sortedKeys(e); !slices.Equal(native, got) {
+		return fmt.Errorf("label sets differ: native %v, exporter %v", native, got)
+	}
+	var errs []error
+	for _, key := range sortedKeys(e) {
+		low, got, high := b[key].GetCounter().GetValue(), e[key].GetCounter().GetValue(), a[key].GetCounter().GetValue()
+		if got < low || got > high {
+			errs = append(errs, fmt.Errorf("{%s} counter is %v in the exporter, but went from %v to %v in the engine", key, got, low, high))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // compareSeries asserts one emitted series equals its native counterpart,
