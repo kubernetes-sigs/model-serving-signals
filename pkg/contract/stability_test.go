@@ -23,6 +23,8 @@ import (
 	"sort"
 	"testing"
 
+	"github.com/prometheus/otlptranslator"
+	"k8s.io/component-base/metrics"
 	"sigs.k8s.io/yaml"
 )
 
@@ -74,5 +76,16 @@ func TestSignalsGolden(t *testing.T) {
 
 	if string(got) != string(want) {
 		t.Errorf("contract signals differ from the golden file; if this change is intended, regenerate it with `make update-contract-golden` and review the diff.\ngot:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestCounterSignal covers what the golden file does not yet: no contract signal is a counter.
+func TestCounterSignal(t *testing.T) {
+	signal, err := newSignal("gen_ai.server.test.tokens", "{token}", otlptranslator.MetricTypeMonotonicCounter, "Test token counter.", metrics.ALPHA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if signal.PrometheusName != "gen_ai_server_test_tokens_total" || signal.MetricTypeName != "counter" {
+		t.Errorf("PrometheusName = %s, MetricTypeName = %s; want gen_ai_server_test_tokens_total, counter", signal.PrometheusName, signal.MetricTypeName)
 	}
 }
