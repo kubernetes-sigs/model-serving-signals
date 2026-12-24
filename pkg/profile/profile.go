@@ -32,6 +32,7 @@ type Profile struct {
 	// Name identifies the engine, e.g. "vllm".
 	Name string `json:"name"`
 	// Signals maps contract signals to PromQL instant-vector selectors.
+	// Gauge signals may also map to a sum of selectors whose series carry the same labels.
 	// Histogram signals select native histogram families to preserve their buckets.
 	Signals map[string]string `json:"signals"`
 }

@@ -136,14 +136,19 @@ func envPort(t *testing.T, name string, fallback int) int {
 // checkExporter proves the full scrape -> map -> emit path: for every signal
 // the profile declares, the exporter's contract metric must exactly match the
 // engine's native metric that feeds it, including its label set.
-func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model string) {
+func checkExporter[T runner[T]](t T, prof *profile.Profile, ep endpoints, model string) {
 	t.Helper()
 	if len(prof.Signals) == 0 {
-		t.Fatal("profile declares no signals")
+		t.Fatalf("profile declares no signals")
 	}
 	engineScraper := translator.NewHTTPScraperWithClient(ep.client, ep.host, ep.ports.engineMetrics, metricsPath)
 	exporterScraper := translator.NewHTTPScraperWithClient(ep.client, ep.host, ep.ports.exporter, metricsPath)
 	completionsURL := ep.inferenceURL("/v1/completions")
+
+	// The exporter refuses to start with a mapping it does not support, so this check must not evaluate one either.
+	if _, err := translator.New(t.Context(), engineScraper, prof, scrapeTimeout); err != nil {
+		t.Fatalf("the exporter refuses this profile: %v", err)
+	}
 
 	// Phase 1: let a batch of requests complete so histograms are populated.
 	for i := 0; i < warmupCount; i++ {
@@ -169,7 +174,7 @@ func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model stri
 	if !ok {
 		t.Fatalf("profile does not map %q; cannot gate on in-flight requests", runningSignal)
 	}
-	waitForRunning(t, engineScraper, parseSelector(t, runningNative), scrapeTimeout)
+	waitForRunning(t, engineScraper, runningNative, scrapeTimeout)
 
 	ctx, cancel := context.WithTimeout(t.Context(), scrapeTimeout)
 	defer cancel()
@@ -190,8 +195,11 @@ func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model stri
 		}
 		contractName := signal.PrometheusName
 
-		t.Run(signalName, func(t *testing.T) {
-			nativeFam, ok := selectNative(native, parseSelector(t, mapping))
+		t.Run(signalName, func(t T) {
+			nativeFam, ok, err := selectMapping(native, mappingTerms(t, mapping))
+			if err != nil {
+				t.Fatalf("evaluate mapping %q: %v", mapping, err)
+			}
 			if !ok {
 				t.Fatalf("engine emitted no series matching %q (did the inference requests reach it?)", mapping)
 			}
@@ -206,35 +214,132 @@ func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model stri
 
 // waitForRunning polls the engine until the series the running mapping selects sum to > 0, so the
 // in-flight request is actually observable before the test scrapes.
-func waitForRunning(t *testing.T, scraper translator.Scraper, selector *parser.VectorSelector, timeout time.Duration) {
+// It logs before the first attempt and then about once a second, so a slow scrape is not a silent wait.
+// The timeout governs which results are accepted: work that ctx does not bound, such as parsing, can return later.
+func waitForRunning(t reporter, scraper translator.Scraper, mapping string, timeout time.Duration) {
 	t.Helper()
+	terms := mappingTerms(t, mapping)
 	deadline := time.Now().Add(timeout)
+	var nextLog time.Time
+	// Only the last attempt's error is kept, so a recovered failure is not blamed for an idle engine.
+	var lastErr error
 	for time.Now().Before(deadline) {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		if !time.Now().Before(nextLog) {
+			t.Logf("waiting for %q > 0; last error: %v", mapping, lastErr)
+			nextLog = time.Now().Add(time.Second)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), min(time.Second, time.Until(deadline)))
 		families, err := scraper.Scrape(ctx)
 		cancel()
+		var running *dto.MetricFamily
 		if err == nil {
-			if fam, ok := selectNative(families, selector); ok && gaugeTotal(fam) > 0 {
-				return
-			}
+			running, _, err = selectMapping(families, terms)
 		}
-		time.Sleep(100 * time.Millisecond)
+		if err == nil && gaugeTotal(running) > 0 && time.Now().Before(deadline) {
+			return
+		}
+		lastErr = err
+		time.Sleep(min(100*time.Millisecond, time.Until(deadline)))
 	}
-	t.Fatalf("timed out waiting for %q > 0; no request stayed in-flight", selector)
+	if lastErr != nil {
+		t.Fatalf("timed out waiting for %q > 0; last error: %v", mapping, lastErr)
+	}
+	t.Fatalf("timed out waiting for %q > 0; no request was seen in-flight in time", mapping)
 }
 
-// parseSelector parses a profile mapping as the instant-vector selector the translator accepts.
-func parseSelector(t *testing.T, mapping string) *parser.VectorSelector {
+// mappingTerms returns the selectors of a profile mapping in order, one for a plain mapping.
+// checkExporter has the translator validate the profile first, so + is the only operator that can join them.
+func mappingTerms(t reporter, mapping string) []*parser.VectorSelector {
 	t.Helper()
 	expr, err := parser.NewParser(parser.Options{}).ParseExpr(mapping)
 	if err != nil {
 		t.Fatalf("parse mapping %q: %v", mapping, err)
 	}
-	selector, ok := expr.(*parser.VectorSelector)
-	if !ok {
-		t.Fatalf("mapping %q is not an instant-vector selector", mapping)
+	var terms []*parser.VectorSelector
+	parser.Inspect(expr, func(node parser.Node, _ []parser.Node) error {
+		if selector, ok := node.(*parser.VectorSelector); ok {
+			terms = append(terms, selector)
+		}
+		return nil
+	})
+	return terms
+}
+
+// selectMapping returns the native series a mapping should export.
+// A single selector returns the series it selects unchanged.
+// A sum returns one gauge series per label set, holding the total of the terms' values.
+// It fails when the terms are not all gauges or do not select the same label sets, as the exporter then exports
+// nothing and the comparison would otherwise report a missing metric instead of the reason.
+func selectMapping(families map[string]*dto.MetricFamily, terms []*parser.VectorSelector) (*dto.MetricFamily, bool, error) {
+	if len(terms) == 1 {
+		fam, ok := selectNative(families, terms[0])
+		return fam, ok, nil
 	}
-	return selector
+	var sum map[string]*dto.Metric
+	counted := map[string]bool{}
+	for i, term := range terms {
+		series, err := sumTerm(families, term, counted)
+		if err != nil {
+			return nil, false, err
+		}
+		if i == 0 {
+			sum = series
+			continue
+		}
+		if !assert.ObjectsAreEqual(sortedKeys(sum), sortedKeys(series)) {
+			return nil, false, fmt.Errorf("terms %q and %q select different label sets: %v and %v",
+				terms[0], term, sortedKeys(sum), sortedKeys(series))
+		}
+		for key, m := range series {
+			total := sum[key].GetGauge().GetValue() + m.GetGauge().GetValue()
+			sum[key] = &dto.Metric{Label: sum[key].GetLabel(), Gauge: &dto.Gauge{Value: &total}}
+		}
+	}
+	if len(sum) == 0 {
+		return nil, false, nil
+	}
+	gauge := dto.MetricType_GAUGE
+	fam := &dto.MetricFamily{Type: &gauge}
+	for _, m := range sum {
+		fam.Metric = append(fam.Metric, m)
+	}
+	return fam, true, nil
+}
+
+// sumTerm returns the gauge series one term of a sum selects, keyed by their non-empty labels.
+// It checks each selected family on its own, since a __name__ regex can select a gauge and a counter at once.
+// A native series another term already selected is refused, as the exporter refuses it, because it would be counted twice.
+func sumTerm(families map[string]*dto.MetricFamily, term *parser.VectorSelector, counted map[string]bool) (map[string]*dto.Metric, error) {
+	series := map[string]*dto.Metric{}
+	for name, family := range families {
+		for _, m := range family.GetMetric() {
+			ls := map[string]string{model.MetricNameLabel: name}
+			for _, l := range m.GetLabel() {
+				ls[l.GetName()] = l.GetValue()
+			}
+			if !matchesAll(term.LabelMatchers, ls) {
+				continue
+			}
+			if family.GetType() != dto.MetricType_GAUGE {
+				return nil, fmt.Errorf("term %q selects %s, a %s, not a gauge", term, name, family.GetType())
+			}
+			if !hasGaugeValue(m) {
+				return nil, fmt.Errorf("term %q selects a %s sample without a gauge value", term, name)
+			}
+			// A repeat inside this term is reported as such before overlap with other terms, as in the exporter.
+			key := labelKey(m)
+			if _, dup := series[key]; dup {
+				return nil, fmt.Errorf("term %q selects the label set {%s} twice", term, key)
+			}
+			native := labels.FromMap(ls).String()
+			if counted[native] {
+				return nil, fmt.Errorf("native series %s is selected by more than one term", native)
+			}
+			counted[native] = true
+			series[key] = m
+		}
+	}
+	return series, nil
 }
 
 // selectNative returns the native series a mapping selects, so the comparison sees exactly what the exporter
@@ -406,9 +511,13 @@ func inferenceReadyAttempt(
 // have a counterpart. Engines may split one metric into several series (for
 // example SGLang's is_streaming label), so series are compared one by one
 // rather than assuming a single series per family.
-func compareFamilies(t *testing.T, signal *contract.Signal, native, emitted *dto.MetricFamily) {
+func compareFamilies(t reporter, signal *contract.Signal, native, emitted *dto.MetricFamily) {
 	t.Helper()
 	n, e := seriesByLabels(native), seriesByLabels(emitted)
+	// The maps keep one series per label set, so a repeated one would go uncompared.
+	if len(n) != len(native.GetMetric()) || len(e) != len(emitted.GetMetric()) {
+		t.Fatalf("%q repeats a label set in the native or the exporter's series", signal.PrometheusName)
+	}
 	if !assert.ElementsMatch(t, sortedKeys(n), sortedKeys(e), "label sets differ between native and exporter") {
 		return
 	}
@@ -417,12 +526,36 @@ func compareFamilies(t *testing.T, signal *contract.Signal, native, emitted *dto
 	}
 }
 
+// reporter is the part of testing.T the checks use, so their verdicts can be tested without a cluster.
+type reporter interface {
+	Helper()
+	Logf(format string, args ...any)
+	Errorf(format string, args ...any)
+	Fatalf(format string, args ...any)
+}
+
+// runner adds what checkExporter needs, where T is the type its subtests receive.
+type runner[T any] interface {
+	reporter
+	Context() context.Context
+	Run(name string, f func(T)) bool
+}
+
+// hasGaugeValue tells a gauge that reads 0 from a sample of another type or without a value, which also read as 0.
+func hasGaugeValue(m *dto.Metric) bool {
+	g := m.GetGauge()
+	return g != nil && g.Value != nil
+}
+
 // compareSeries asserts one emitted series equals its native counterpart,
 // dispatching on the contract signal's instrument type.
-func compareSeries(t *testing.T, signal *contract.Signal, labels string, native, emitted *dto.Metric) {
+func compareSeries(t reporter, signal *contract.Signal, labels string, native, emitted *dto.Metric) {
 	t.Helper()
 	switch signal.MetricTypeName {
 	case "gauge":
+		if !hasGaugeValue(native) || !hasGaugeValue(emitted) {
+			t.Fatalf("{%s} has no gauge value on both sides", labels)
+		}
 		assertEqual(t, fmt.Sprintf("{%s} gauge value", labels), native.GetGauge().GetValue(), emitted.GetGauge().GetValue())
 	case "histogram":
 		n, e := native.GetHistogram(), emitted.GetHistogram()
@@ -437,23 +570,26 @@ func compareSeries(t *testing.T, signal *contract.Signal, labels string, native,
 	}
 }
 
-// seriesByLabels indexes a family's series by a sorted, stringified label set
-// so two families can be compared regardless of series order.
-// Empty-valued labels are skipped because Prometheus treats them as absent and the exporter drops them.
+// seriesByLabels indexes a family's series by their label set so two families can be compared regardless of
+// series order.
 func seriesByLabels(fam *dto.MetricFamily) map[string]*dto.Metric {
 	series := make(map[string]*dto.Metric, len(fam.GetMetric()))
 	for _, m := range fam.GetMetric() {
-		pairs := make([]string, 0, len(m.GetLabel()))
-		for _, l := range m.GetLabel() {
-			if l.GetValue() == "" {
-				continue
-			}
-			pairs = append(pairs, l.GetName()+"="+l.GetValue())
-		}
-		sort.Strings(pairs)
-		series[strings.Join(pairs, ",")] = m
+		series[labelKey(m)] = m
 	}
 	return series
+}
+
+// labelKey renders a series' label set without the braces and with quoted values, so a="x,b=y" and a="x", b="y" stay apart.
+// Empty-valued labels are skipped because Prometheus treats them as absent and the exporter drops them.
+func labelKey(m *dto.Metric) string {
+	ls := make(map[string]string, len(m.GetLabel()))
+	for _, l := range m.GetLabel() {
+		if l.GetValue() != "" {
+			ls[l.GetName()] = l.GetValue()
+		}
+	}
+	return strings.Trim(labels.FromMap(ls).String(), "{}")
 }
 
 func sortedKeys(m map[string]*dto.Metric) []string {
@@ -475,7 +611,7 @@ func gaugeTotal(fam *dto.MetricFamily) float64 {
 }
 
 // assertBuckets checks the two histograms have identical cumulative buckets.
-func assertBuckets(t *testing.T, labels string, native, emitted *dto.Histogram) {
+func assertBuckets(t reporter, labels string, native, emitted *dto.Histogram) {
 	t.Helper()
 	nb, eb := native.GetBucket(), emitted.GetBucket()
 	if len(nb) != len(eb) {
@@ -492,7 +628,7 @@ func assertBuckets(t *testing.T, labels string, native, emitted *dto.Histogram) 
 	}
 }
 
-func assertEqual(t *testing.T, what string, want, got float64) {
+func assertEqual(t reporter, what string, want, got float64) {
 	t.Helper()
 	// Tiny delta for float sums that round-trip through text exposition; integer counts compare exactly within it.
 	assert.InDelta(t, want, got, 1e-9, "%s mismatch: native=%v exporter=%v", what, want, got)

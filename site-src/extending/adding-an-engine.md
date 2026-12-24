@@ -31,6 +31,10 @@ Use a native metric name or a selector such as `engine:requests{state="queued"}`
 samples of the same instrument type as the signal from the current scrape.
 A selector also keeps a total apart from its breakdown: SGLang reports the queue total under `priority=""` and
 each priority level under its own value, so the unfiltered name would count every request twice.
+A gauge signal can add selectors whose series carry the same labels, such as `engine:queued + engine:grammar_queued`
+when an engine reports one quantity in several gauges.
+Each term must be a gauge and select the same label sets, with empty labels treated as absent; the exporter skips the
+signal and logs why when they do not, rather than export a total that leaves some series out.
 See [Adding a new signal](adding-a-signal.md#2-map-the-signal-in-the-engine-profiles).
 
 The profile loader checks these fields:

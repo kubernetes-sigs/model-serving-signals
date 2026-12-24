@@ -71,7 +71,8 @@ Add a line for every engine that exposes an equivalent metric. If an engine does
 leave it out: an absent key means "this engine does not have it" and the exporter skips it.
 
 The native instrument type must match the contract signal. The exporter logs mismatches during collection.
-It rejects computed expressions and selectors that request historical data when it loads the profile.
+It rejects computed expressions, except a sum of selectors for a gauge signal, and selectors that request historical
+data when it loads the profile.
 
 ## 3. Add a converter if the signal type is new
 
