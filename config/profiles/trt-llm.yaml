@@ -10,3 +10,7 @@ signals:
   gen_ai.server.request.running: trtllm_num_requests_running # gauge
   # trtllm-serve emits this only with enable_iter_perf_stats: true in the --config file (default false).
   gen_ai.server.kv_cache.utilization: trtllm_kv_cache_utilization # gauge, 0-1
+  # TensorRT-LLM adds a request's tokens when it finishes. It has no counter for computed input tokens.
+  gen_ai.server.usage.input_tokens: trtllm_prompt_tokens_total # counter
+  gen_ai.server.usage.cache_read.input_tokens: trtllm_prompt_cached_tokens_total # counter
+  gen_ai.server.usage.output_tokens: trtllm_generation_tokens_total # counter

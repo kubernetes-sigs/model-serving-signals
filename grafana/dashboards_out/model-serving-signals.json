@@ -147,14 +147,116 @@
       "type": "timeseries"
     },
     {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$datasource"
+      },
+      "description": "Input tokens (gen_ai.server.usage.input_tokens), and the part of them read from a cache or computed in prefill. Not every engine provides all three signals.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "min": 0,
+          "unit": "short"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 9
+      },
+      "id": 5,
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "v13.0.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$datasource"
+          },
+          "expr": "sum(rate(gen_ai_server_usage_input_tokens_total{namespace=~\"$namespace\", job=~\"$job\", pod=~\"$pod\"}[$__rate_interval]))",
+          "legendFormat": "input"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$datasource"
+          },
+          "expr": "sum(rate(gen_ai_server_usage_cache_read_input_tokens_total{namespace=~\"$namespace\", job=~\"$job\", pod=~\"$pod\"}[$__rate_interval]))",
+          "legendFormat": "cached"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$datasource"
+          },
+          "expr": "sum(rate(gen_ai_server_usage_computed_input_tokens_total{namespace=~\"$namespace\", job=~\"$job\", pod=~\"$pod\"}[$__rate_interval]))",
+          "legendFormat": "computed"
+        }
+      ],
+      "title": "Input tokens per second",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$datasource"
+      },
+      "description": "Output tokens (gen_ai.server.usage.output_tokens). Some engines count them only when a request ends. Not every engine provides this signal.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "min": 0,
+          "unit": "short"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 9
+      },
+      "id": 6,
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "v13.0.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$datasource"
+          },
+          "expr": "sum(rate(gen_ai_server_usage_output_tokens_total{namespace=~\"$namespace\", job=~\"$job\", pod=~\"$pod\"}[$__rate_interval]))",
+          "legendFormat": "output"
+        }
+      ],
+      "title": "Output tokens per second",
+      "type": "timeseries"
+    },
+    {
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 9
+        "y": 17
       },
-      "id": 5,
+      "id": 7,
       "panels": [
 
       ],
@@ -181,9 +283,9 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 10
+        "y": 18
       },
-      "id": 6,
+      "id": 8,
       "options": {
         "tooltip": {
           "mode": "multi",
@@ -232,9 +334,9 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 10
+        "y": 18
       },
-      "id": 7,
+      "id": 9,
       "options": {
         "tooltip": {
           "mode": "multi",
@@ -283,9 +385,9 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 10
+        "y": 18
       },
-      "id": 8,
+      "id": 10,
       "options": {
         "tooltip": {
           "mode": "multi",
@@ -320,9 +422,9 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 18
+        "y": 26
       },
-      "id": 9,
+      "id": 11,
       "panels": [
 
       ],
@@ -349,9 +451,9 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 19
+        "y": 27
       },
-      "id": 10,
+      "id": 12,
       "options": {
         "tooltip": {
           "mode": "multi",
@@ -392,9 +494,9 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 19
+        "y": 27
       },
-      "id": 11,
+      "id": 13,
       "options": {
         "tooltip": {
           "mode": "multi",
@@ -435,9 +537,9 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 19
+        "y": 27
       },
-      "id": 12,
+      "id": 14,
       "options": {
         "tooltip": {
           "mode": "multi",
@@ -479,9 +581,9 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 27
+        "y": 35
       },
-      "id": 13,
+      "id": 15,
       "options": {
         "tooltip": {
           "mode": "multi",
