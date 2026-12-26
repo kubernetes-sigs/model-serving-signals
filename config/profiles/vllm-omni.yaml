@@ -1,0 +1,10 @@
+# Engine profile for vLLM-Omni
+# The vllm_omni: families count requests over the whole pipeline. The vllm: families that vLLM-Omni also exports
+# describe one stage each, so token latencies and KV cache utilization are left out.
+# While a diffusion stage generates, a request that arrives counts as running until the stage's next output.
+#
+name: vllm-omni
+signals:
+  gen_ai.server.request.duration: vllm_omni:e2e_request_latency_s # histogram, seconds
+  gen_ai.server.request.queued: vllm_omni:num_requests_waiting # gauge
+  gen_ai.server.request.running: vllm_omni:num_requests_running # gauge
