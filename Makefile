@@ -30,7 +30,7 @@ IMAGE_REPO ?= $(IMAGE_REGISTRY)/$(IMAGE_NAME)
 IMAGE_TAG ?= $(IMAGE_REPO):$(GIT_TAG)
 
 # IMAGE is used by the local dev / kind targets.
-IMAGE ?= model-serving-signals/exporter:dev
+IMAGE ?= model-serving-signals/metrics-exporter:dev
 KIND_CLUSTER_NAME ?= kind
 
 LOCALBIN ?= $(shell pwd)/bin
@@ -104,13 +104,15 @@ test: fmt vet lint verify-boilerplate verify-grafana ## Run unit tests.
 update-contract-golden: ## Regenerate the contract signals golden file.
 	go test ./pkg/contract -run TestSignalsGolden -update
 
-.PHONY: test-e2e
-test-e2e: kind ## Run Dynamo mocker end-to-end tests in kind.
-	PATH="$(LOCALBIN):$$PATH" ./hack/test-e2e.sh
+# E2E_USE_KIND is used by the test-e2e target. When true, the tests run in a
+# new kind cluster. When false, they run against the current kubeconfig context,
+# and it is the caller's responsibility that the cluster can pull
+# E2E_METRICS_EXPORTER_IMAGE.
+E2E_USE_KIND ?= true
 
-.PHONY: test-e2e-gpu
-test-e2e-gpu: ## Run optional real-engine validation in an existing GPU cluster.
-	./hack/test-e2e-gpu.sh
+.PHONY: test-e2e
+test-e2e: kind ## Run end-to-end tests in a new kind cluster, or in the current cluster with E2E_USE_KIND=false.
+	PATH="$(LOCALBIN):$$PATH" USE_KIND=$(E2E_USE_KIND) ./hack/test-e2e.sh
 
 ##@ Grafana
 

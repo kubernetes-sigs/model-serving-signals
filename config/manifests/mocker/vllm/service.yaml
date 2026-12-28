@@ -11,6 +11,9 @@ spec:
     - name: inference
       port: 8000
       targetPort: inference
+    - name: engine-metrics
+      port: 8081
+      targetPort: engine-metrics
     - name: contract
       port: 9464
       targetPort: contract
