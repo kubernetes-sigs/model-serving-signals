@@ -27,7 +27,8 @@ limitations under the License.
 //
 // The test is engine-agnostic: the engine profile is the only source of truth
 // for which native metric maps to which contract signal, so adding an engine
-// means adding a profile, not changing this code.
+// means adding a profile, not changing this code. Only an engine that generates
+// something other than text needs its own inferenceAPI.
 package e2e
 
 import (
@@ -84,7 +85,7 @@ func TestExporterMatchesEngine(t *testing.T) {
 
 			ep := c.endpoints(t, pod.Name)
 			waitServable(t, ep, mockerModel)
-			checkExporter(t, prof, ep, mockerModel)
+			checkExporter(t, prof, ep, completionsAPI, mockerModel)
 		})
 	}
 }
@@ -114,9 +115,13 @@ func TestRealEngine(t *testing.T) {
 		exporter:      envPort(t, "E2E_REAL_EXPORTER_PORT", 9464),
 	})
 
+	api := completionsAPI
+	if engine == "vllm-omni" {
+		api = imageAPI
+	}
 	waitServable(t, ep, model)
-	waitForInference(t, ep, model, 5*time.Minute)
-	checkExporter(t, prof, ep, model)
+	waitForInference(t, ep, api, model, 5*time.Minute)
+	checkExporter(t, prof, ep, api, model)
 }
 
 // envPort reads a TCP port from the environment, falling back to the default.
@@ -136,18 +141,18 @@ func envPort(t *testing.T, name string, fallback int) int {
 // checkExporter proves the full scrape -> map -> emit path: for every signal
 // the profile declares, the exporter's contract metric must exactly match the
 // engine's native metric that feeds it, including its label set.
-func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model string) {
+func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, api inferenceAPI, model string) {
 	t.Helper()
 	if len(prof.Signals) == 0 {
 		t.Fatal("profile declares no signals")
 	}
 	engineScraper := translator.NewHTTPScraperWithClient(ep.client, ep.host, ep.ports.engineMetrics, metricsPath)
 	exporterScraper := translator.NewHTTPScraperWithClient(ep.client, ep.host, ep.ports.exporter, metricsPath)
-	completionsURL := ep.inferenceURL("/v1/completions")
+	inferenceURL := ep.inferenceURL(api.path)
 
 	// Phase 1: let a batch of requests complete so histograms are populated.
 	for i := 0; i < warmupCount; i++ {
-		if err := infer(t.Context(), ep.client, completionsURL, model, 16); err != nil {
+		if err := infer(t.Context(), ep.client, inferenceURL, api.body(model, 16)); err != nil {
 			t.Fatalf("warmup inference request: %v", err)
 		}
 	}
@@ -161,7 +166,7 @@ func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model stri
 	go func() {
 		defer wg.Done()
 		// The mocker's slowed decode keeps this request running long enough to observe.
-		_ = infer(inflightCtx, ep.client, completionsURL, model, 256)
+		_ = infer(inflightCtx, ep.client, inferenceURL, api.body(model, 256))
 	}()
 
 	const runningSignal = "gen_ai.server.request.running"
@@ -272,14 +277,32 @@ func matchesAll(matchers []*labels.Matcher, ls map[string]string) bool {
 	return true
 }
 
-// infer sends a single completion request to the frontend.
-func infer(ctx context.Context, client *http.Client, completionsURL, model string, maxTokens int) error {
-	body, _ := json.Marshal(map[string]any{
-		"model":      model,
-		"prompt":     "hello",
-		"max_tokens": maxTokens,
-	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, completionsURL, bytes.NewReader(body))
+// inferenceAPI is an endpoint that answers with choices, and the request body
+// for it. A larger length keeps the request running longer.
+type inferenceAPI struct {
+	path string
+	body func(model string, length int) map[string]any
+}
+
+var (
+	// completionsAPI generates up to length tokens.
+	completionsAPI = inferenceAPI{path: "/v1/completions", body: func(model string, length int) map[string]any {
+		return map[string]any{"model": model, "prompt": "hello", "max_tokens": length}
+	}}
+	// imageAPI generates one image in length denoising steps.
+	imageAPI = inferenceAPI{path: "/v1/chat/completions", body: func(model string, length int) map[string]any {
+		return map[string]any{
+			"model":      model,
+			"messages":   []map[string]string{{"role": "user", "content": "a lighthouse at dusk"}},
+			"extra_body": map[string]any{"height": 512, "width": 512, "num_inference_steps": length},
+		}
+	}}
+)
+
+// infer sends a single inference request.
+func infer(ctx context.Context, client *http.Client, inferenceURL string, request map[string]any) error {
+	body, _ := json.Marshal(request)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, inferenceURL, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -290,7 +313,7 @@ func infer(ctx context.Context, client *http.Client, completionsURL, model strin
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("unexpected status %s from %s", resp.Status, completionsURL)
+		return fmt.Errorf("unexpected status %s from %s", resp.Status, inferenceURL)
 	}
 	return nil
 }
@@ -301,7 +324,7 @@ const (
 	inferenceResponseLimit  = 1 << 20
 )
 
-func waitForInference(t *testing.T, ep endpoints, model string, timeout time.Duration) {
+func waitForInference(t *testing.T, ep endpoints, api inferenceAPI, model string, timeout time.Duration) {
 	t.Helper()
 
 	ctx, cancel := context.WithTimeout(t.Context(), timeout)
@@ -310,7 +333,7 @@ func waitForInference(t *testing.T, ep endpoints, model string, timeout time.Dur
 	var lastDetail string
 	for {
 		attemptCtx, cancelAttempt := context.WithTimeout(ctx, inferenceAttemptTimeout)
-		ready, detail, err := inferenceReadyAttempt(attemptCtx, ep, model)
+		ready, detail, err := inferenceReadyAttempt(attemptCtx, ep, api, model)
 		cancelAttempt()
 
 		if err != nil {
@@ -339,13 +362,10 @@ func waitForInference(t *testing.T, ep endpoints, model string, timeout time.Dur
 func inferenceReadyAttempt(
 	ctx context.Context,
 	ep endpoints,
+	api inferenceAPI,
 	model string,
 ) (ready bool, retryDetail string, err error) {
-	requestBody, err := json.Marshal(map[string]any{
-		"model":      model,
-		"prompt":     "readiness probe",
-		"max_tokens": 1,
-	})
+	requestBody, err := json.Marshal(api.body(model, 1))
 	if err != nil {
 		return false, "", fmt.Errorf("marshal inference probe: %w", err)
 	}
@@ -353,7 +373,7 @@ func inferenceReadyAttempt(
 	req, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodPost,
-		ep.inferenceURL("/v1/completions"),
+		ep.inferenceURL(api.path),
 		bytes.NewReader(requestBody),
 	)
 	if err != nil {

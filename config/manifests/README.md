@@ -25,6 +25,14 @@ Scraping the exporter on `:9464` returns the contract signals (`gen_ai_server_*`
 
 The example points at the staging image `us-central1-docker.pkg.dev/k8s-staging-images/model-serving-signals/metrics-exporter:main`, which tracks the main branch. On release this is swapped for the formal `registry.k8s.io` tag.
 
+## vLLM-Omni
+
+[`vllm-omni/`](vllm-omni/) is the same setup with an image model. vLLM-Omni fills its metrics only with `--log-stats`, and the exporter runs with `--profile=/config/profiles/vllm-omni.yaml`.
+
+```sh
+kubectl apply -f vllm-omni/
+```
+
 ## TRT-LLM
 
 The vLLM example above also works for TRT-LLM (`trtllm-serve`) with these changes:

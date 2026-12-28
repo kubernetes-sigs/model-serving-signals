@@ -61,7 +61,7 @@ make test-e2e-gpu
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `INFERENCE_ENGINE` | `vllm` | engine to validate: `vllm` |
+| `INFERENCE_ENGINE` | `vllm` | engine to validate: `vllm` or `vllm-omni` |
 | `E2E_GPU_NAMESPACE` | `mss-gpu-e2e-<Unix timestamp>` | namespace to create; must not exist, deleted on exit |
 | `E2E_GPU_KUBE_CONTEXT` | current context | kube context to deploy into |
 | `E2E_GPU_EXPORTER_IMAGE` | staging `:main` image | exporter image the cluster can pull |

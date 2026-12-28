@@ -71,11 +71,12 @@ autoscaling and dashboards work only with the contract metrics and do not depend
     | `gen_ai.server.request.duration` | `vllm_omni:e2e_request_latency_s` |
     | `gen_ai.server.time_to_first_token` | — |
     | `gen_ai.server.time_per_output_token` | — |
-    | `gen_ai.server.request.queued` | `vllm_omni:num_requests_waiting` |
+    | `gen_ai.server.request.queued` | — |
     | `gen_ai.server.request.running` | `vllm_omni:num_requests_running` |
     | `gen_ai.server.kv_cache.utilization` | — |
 
-    vLLM-Omni runs a request through a pipeline of stages. Its `vllm_omni:` metrics cover the whole pipeline, and its `vllm:` metrics describe one stage each, so the profile maps only the first group.
+    vLLM-Omni runs a request through a pipeline of stages. Its `vllm_omni:` metrics cover the whole pipeline, and its `vllm:` metrics describe one stage each, so the profile maps only the first group. They have data only when the server runs with `--log-stats`.
 
-    A diffusion stage reports its waiting count together with its outputs. While it generates, a request that arrives counts as running, and it moves to queued with the next output.
-    The sum of the two gauges is right at any time. For asynchronous video jobs that run for minutes, scale on the sum instead of on `gen_ai.server.request.queued` alone.
+    `gen_ai.server.request.queued` is not mapped yet. A diffusion stage reports its waiting count together with its outputs, so `vllm_omni:num_requests_waiting` misses a request that arrives while the stage generates ([vllm-omni#13007](https://github.com/vllm-project/vllm-omni/issues/13007)). That request counts as running until the next output.
+
+    vLLM-Omni's duration histogram has no bucket above 300 seconds, so quantiles of `gen_ai.server.request.duration` stop at 300 seconds for longer jobs.

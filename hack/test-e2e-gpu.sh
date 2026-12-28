@@ -39,8 +39,14 @@ case "${INFERENCE_ENGINE}" in
     MODEL="Qwen/Qwen2.5-0.5B-Instruct"
     ENGINE_METRICS_PORT=8000
     ;;
+  vllm-omni)
+    MANIFEST="${REPO_ROOT}/config/manifests/vllm-omni"
+    DEPLOYMENT="z-image-turbo"
+    MODEL="Tongyi-MAI/Z-Image-Turbo"
+    ENGINE_METRICS_PORT=8000
+    ;;
   *)
-    echo "unsupported inference engine: ${INFERENCE_ENGINE} (supported: vllm)" >&2
+    echo "unsupported inference engine: ${INFERENCE_ENGINE} (supported: vllm, vllm-omni)" >&2
     exit 1
     ;;
 esac
