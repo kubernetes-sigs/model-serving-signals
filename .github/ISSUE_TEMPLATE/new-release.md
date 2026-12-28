@@ -61,7 +61,7 @@ This document defines the process for releasing Model Serving Signals.
      git checkout -b release-${MAJOR}.${MINOR} ${REMOTE}/release-${MAJOR}.${MINOR}
      ```
 
-4. Update release-specific content, generate release artifacts, and stage the changes.
+4. Update release-specific content, run the automated tests, generate release artifacts, and stage the changes.
 
    Currently this is done manually: in all files under `config/manifests`, replace the staging metrics-exporter image
 
@@ -73,6 +73,8 @@ This document defines the process for releasing Model Serving Signals.
    (or `v${MAJOR}.${MINOR}.${PATCH}-rc.${RC}` for a release candidate), and stage the changes:
 
    ```shell
+   make test
+   make test-e2e
    git add config/manifests
    ```
 
