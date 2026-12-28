@@ -131,10 +131,17 @@ This document defines the process for releasing Model Serving Signals.
 9. Pushing the tag triggers Prow to build and publish the container image to the [staging registry][].
 10. Submit a PR against [k8s.io][] to add the staging image tag and SHA to [`k8s-staging-model-serving-signals/images.yaml`][yaml].  
     This will promote the image to the production registry, e.g. `registry.k8s.io/model-serving-signals/metrics-exporter:v${MAJOR}.${MINOR}.${PATCH}`.
-    1. Collect the release image digest from the staging registry:
-       ```shell
-       docker buildx imagetools inspect us-central1-docker.pkg.dev/k8s-staging-images/model-serving-signals/metrics-exporter:v${MAJOR}.${MINOR}.${PATCH}
-       ```
+    1. Collect the release image digest from the staging registry.
+
+        For a release candidate:
+        ```shell
+        docker buildx imagetools inspect us-central1-docker.pkg.dev/k8s-staging-images/model-serving-signals/metrics-exporter:v${MAJOR}.${MINOR}.${PATCH}-rc.${RC}
+        ```
+
+        For a major, minor or patch release:
+        ```shell
+        docker buildx imagetools inspect us-central1-docker.pkg.dev/k8s-staging-images/model-serving-signals/metrics-exporter:v${MAJOR}.${MINOR}.${PATCH}
+        ```
 
     **Note:** Add a link to this issue when the PR is merged.
 11. Test the steps in the [Getting Started guide][getting started] after the PR merges, using the manifests of the release tag
