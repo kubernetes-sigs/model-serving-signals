@@ -32,7 +32,7 @@ from `inference` when the Service has no such port.
 
 ## Running mocker in Kind
 
-```sh
+```shell
 make test-e2e
 ```
 
@@ -40,11 +40,11 @@ runs by default the vLLM mocker.
 To run another engine, pass its profile and manifests.  
 
 for running the e2e tests against sglang mocker:
-```sh
+```shell
 E2E_PROFILE=config/profiles/sglang.yaml E2E_MANIFEST_DIR=config/manifests/mocker/sglang make test-e2e
 ```
 for running the e2e tests against trt-llm mocker:
-```sh
+```shell
 E2E_PROFILE=config/profiles/trt-llm.yaml E2E_MANIFEST_DIR=config/manifests/mocker/trt-llm make test-e2e
 ``` 
 
@@ -56,7 +56,7 @@ working tree and loaded into the cluster.
 
 To rerun only the Go test against a kept cluster:
 
-```sh
+```shell
 E2E_KEEP_CLUSTER=true make test-e2e
 E2E_KUBE_CONTEXT=kind-model-serving-signals-e2e \
   E2E_PROFILE=$PWD/config/profiles/vllm.yaml \
@@ -82,18 +82,18 @@ The steps below show how to test real GPU model using vllm.
 
 1. Set the required namespace and `metrics-exporter` image:
 
-    ```sh
+    ```shell
     export NAMESPACE=model-serving-signals-e2e
     export METRICS_EXPORTER_IMAGE=registry.k8s.io/model-serving-signals/metrics-exporter:v0.1.0
     ```
 
 1. Create the namespace:
-    ```sh
+    ```shell
     kubectl create namespace ${NAMESPACE}
     ```
 
 1. Run the e2e tests:
-    ```sh
+    ```shell
     E2E_NAMESPACE=${NAMESPACE} \
     E2E_USE_KIND=false \
     E2E_PROFILE=config/profiles/vllm.yaml \
@@ -103,11 +103,13 @@ The steps below show how to test real GPU model using vllm.
     ```
 1. Optionally delete the namespace:
 
-    ```sh
+    ```shell
     kubectl delete namespace ${NAMESPACE}
     ```
 
-The table below shows all configuration options:
+## Configuration
+
+The table below shows all e2e tests configuration options:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
