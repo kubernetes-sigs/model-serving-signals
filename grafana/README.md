@@ -28,7 +28,7 @@ Every contract signal needs a panel; `make test` fails until a new signal has on
    `short` for counts, `percentunit` for ratios).
 2. Render the dashboard, run the tests, and commit `dashboards_out/` with your change:
 
-   ```sh
+   ```shell
    make grafana-generate
    make test
    ```

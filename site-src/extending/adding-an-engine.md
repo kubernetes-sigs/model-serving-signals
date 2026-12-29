@@ -51,7 +51,7 @@ The exporter image copies `config/profiles/` to `/config/profiles/`, so a rebuil
 
 Then run the exporter against a live engine (or a saved scrape served by any static file server):
 
-```sh
+```shell
 go run ./cmd/exporter --profile config/profiles/sglang.yaml --engine-host localhost --engine-metrics-port 30000
 curl -s localhost:9464/metrics
 ```

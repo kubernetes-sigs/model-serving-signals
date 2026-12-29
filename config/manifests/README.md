@@ -11,7 +11,7 @@ Working examples of a model server running alongside the model-serving-signals m
 
 ### Running
 
-```sh
+```shell
 kubectl apply -f vllm/
 ```
 
@@ -47,6 +47,6 @@ that fakes inference engine and emits the engine's native metrics, and the metri
 | SGLang       | [`mocker/sglang/`](mocker/sglang/)   |
 | TRT-LLM      | [`mocker/trt-llm/`](mocker/trt-llm/) |
 
-```sh
+```shell
 kubectl apply -f mocker/vllm/
 ```
