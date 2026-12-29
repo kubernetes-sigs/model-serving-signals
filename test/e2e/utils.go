@@ -20,10 +20,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -61,9 +63,10 @@ const (
 // the test runs curl in it to reach the Services under test.
 const clientPodName = "curl"
 
-// publishedExporterImage is the exporter image the manifests reference; the
-// test deploys E2E_METRICS_EXPORTER_IMAGE in its place.
-const publishedExporterImage = "us-central1-docker.pkg.dev/k8s-staging-images/model-serving-signals/metrics-exporter:main"
+// publishedExporterImage matches the exporter image the manifests reference,
+// in any registry and at any tag; the test deploys E2E_METRICS_EXPORTER_IMAGE
+// in its place.
+var publishedExporterImage = regexp.MustCompile(`\S+/model-serving-signals/metrics-exporter:\S+`)
 
 // loadManifestsFromDir reads every YAML file in the directory, which may hold several
 // documents, into unstructured objects, so any kind can be applied. Any
@@ -88,7 +91,7 @@ func loadManifestsFromDir(t *testing.T, dir string) []*unstructured.Unstructured
 		if err != nil {
 			t.Fatalf("read manifest: %v", err)
 		}
-		manifest := strings.ReplaceAll(string(data), publishedExporterImage, exporterImage)
+		manifest := publishedExporterImage.ReplaceAllLiteralString(string(data), exporterImage)
 		for doc := range strings.SplitSeq(manifest, "\n---") {
 			obj := &unstructured.Unstructured{}
 			if err := yaml.Unmarshal([]byte(doc), &obj.Object); err != nil {
@@ -337,9 +340,11 @@ func (e endpoints) scrape(ctx context.Context, url string) (map[string]*dto.Metr
 func waitForModel(t *testing.T, ep endpoints) string {
 	t.Helper()
 	var id string
+	var lastErr error
 	err := wait.PollUntilContextTimeout(t.Context(), time.Second, servableTimeout, true, func(ctx context.Context) (bool, error) {
 		body, err := ep.get(ctx, ep.inferenceURL("/v1/models"))
 		if err != nil {
+			lastErr = err
 			return false, nil
 		}
 		var models struct {
@@ -347,14 +352,19 @@ func waitForModel(t *testing.T, ep endpoints) string {
 				ID string `json:"id"`
 			} `json:"data"`
 		}
-		if err := json.Unmarshal([]byte(body), &models); err != nil || len(models.Data) == 0 {
+		if err := json.Unmarshal([]byte(body), &models); err != nil {
+			lastErr = fmt.Errorf("decode /v1/models response: %w", err)
+			return false, nil
+		}
+		if len(models.Data) == 0 {
+			lastErr = errors.New("/v1/models listed no models")
 			return false, nil
 		}
 		id = models.Data[0].ID
 		return true, nil
 	})
 	if err != nil {
-		t.Fatalf("frontend never listed a model: %v", err)
+		t.Fatalf("frontend never listed a model within '%s'; last attempt error: %v", servableTimeout, lastErr)
 	}
 	return id
 }

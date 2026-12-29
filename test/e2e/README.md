@@ -107,7 +107,9 @@ The steps below show how to test real GPU model using vllm.
     kubectl delete namespace ${NAMESPACE}
     ```
 
-The table below shows all configuration options:
+## Configuration
+
+The table below shows all e2e tests configuration options:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
