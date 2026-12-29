@@ -1,7 +1,7 @@
 # Adding a new engine
 
 An *engine profile* is a YAML file that maps an inference engine's native metrics (vLLM, SGLang,
-TensorRT-LLM, ...) onto the contract signals. Supporting a new engine normally requires **no Go code**: add a
+TRT-LLM, ...) onto the contract signals. Supporting a new engine normally requires **no Go code**: add a
 profile, and the exporter can translate that engine's metrics.
 
 ## 1. Find the engine's native metrics

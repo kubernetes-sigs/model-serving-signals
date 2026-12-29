@@ -11,7 +11,7 @@ consumers see the same metric names and semantics regardless of the engine behin
 |--------------|--------------------------------------|
 | vLLM         | [`vllm.yaml`](vllm.yaml)             |
 | SGLang       | [`sglang.yaml`](sglang.yaml)         |
-| TensorRT-LLM | [`trt-llm.yaml`](trt-llm.yaml)       |
+| TRT-LLM      | [`trt-llm.yaml`](trt-llm.yaml)       |
 | TokenSpeed   | [`tokenspeed.yaml`](tokenspeed.yaml) |
 
 ## Profile format

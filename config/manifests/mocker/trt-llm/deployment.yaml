@@ -1,4 +1,4 @@
-# Example: CPU-only Dynamo mocker simulating TensorRT-LLM with the model-serving-signals
+# Example: CPU-only Dynamo mocker simulating TRT-LLM with the model-serving-signals
 # metrics exporter running as a sidecar in a single pod.
 apiVersion: apps/v1
 kind: Deployment
@@ -22,7 +22,7 @@ spec:
       containers:
         # OpenAI-compatible frontend that routes inference to the mocker.
         - name: frontend
-          image: nvcr.io/nvidia/ai-dynamo/dynamo-planner-nightly:20261103-e37f0b9
+          image: nvcr.io/nvidia/ai-dynamo/dynamo-planner:1.8.0
           command:
             - python3
             - -m
@@ -45,12 +45,12 @@ spec:
         # CPU-only simulated engine: fakes inference and emits
         # engine-native metrics from its system server.
         - name: engine
-          image: nvcr.io/nvidia/ai-dynamo/dynamo-planner-nightly:20261103-e37f0b9
+          image: nvcr.io/nvidia/ai-dynamo/dynamo-planner:1.8.0
           command:
             - python3
             - -m
             - dynamo.mocker
-            - --model-path=Qwen/Qwen3-0.6B
+            - --model-path=Qwen/Qwen2.5-0.5B-Instruct
             - --engine-type=trtllm
             - --discovery-backend=file
             - --speedup-ratio=0.1

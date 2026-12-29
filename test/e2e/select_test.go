@@ -20,8 +20,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -186,21 +184,33 @@ func TestMappingTermsRejectsInvalidSyntax(t *testing.T) {
 	assert.Contains(t, r.failures[0], "parse mapping")
 }
 
-// scrapeFunc is a scraper whose answer can depend on the attempt.
-type scrapeFunc func(context.Context) (map[string]*dto.MetricFamily, error)
+// curlFunc answers requests in place of the client pod.
+type curlFunc func(ctx context.Context, url string) (string, error)
 
-func (f scrapeFunc) Scrape(ctx context.Context) (map[string]*dto.MetricFamily, error) { return f(ctx) }
+func (f curlFunc) curl(ctx context.Context, url string, _ []byte) (string, error) { return f(ctx, url) }
+
+// The engine serves its metrics on a path of its own, so a check that assumes /metrics fails.
+const (
+	inferenceURL       = "http://pod:1/v1/chat/completions"
+	engineMetricsURL   = "http://pod:2/native"
+	exporterMetricsURL = "http://pod:3/metrics"
+)
+
+func fakeEndpoints(curl curlFunc) endpoints {
+	ports := endpointPorts{inference: 1, engineMetrics: 2, exporterMetrics: 3}
+	return endpoints{cluster: curl, host: "pod", ports: ports, engineMetricsPath: "/native"}
+}
 
 // TestWaitForRunning pins what the running gate reports and how it paces its attempts.
 // It runs on a fake clock, so every attempt and log is counted exactly.
 func TestWaitForRunning(t *testing.T) {
-	families := parseMetrics(t, `# TYPE engine:busy gauge
+	const engineMetrics = `# TYPE engine:busy gauge
 engine:busy 1
 # TYPE engine:idle gauge
 engine:idle 0
 # TYPE engine:other gauge
 engine:other{rank="2"} 1
-`)
+`
 	const short, long = 250 * time.Millisecond, 5 * time.Second
 	const always = 1000
 	const busy, idle = "engine:busy", "engine:idle"
@@ -235,7 +245,8 @@ engine:other{rank="2"} 1
 				start := time.Now()
 				attempts := 0
 				var lastErr func() error
-				scraper := scrapeFunc(func(ctx context.Context) (map[string]*dto.MetricFamily, error) {
+				ep := fakeEndpoints(func(ctx context.Context, url string) (string, error) {
+					assert.Equal(t, engineMetricsURL, url)
 					// The fake clock stands still in a busy loop, so the loop has to be stopped here.
 					if attempts++; attempts > test.attempts {
 						r.Fatalf("attempt %d after %s", attempts, time.Since(start))
@@ -248,14 +259,14 @@ engine:other{rank="2"} 1
 					time.Sleep(test.parse)
 					if test.hang {
 						<-ctx.Done()
-						return nil, ctx.Err()
+						return "", ctx.Err()
 					}
 					if attempts <= test.failures {
-						return nil, errors.New(refused)
+						return "", errors.New(refused)
 					}
-					return families, nil
+					return engineMetrics, nil
 				})
-				r.Run("", func(r *fakeRunner) { waitForRunning(r, scraper, test.mapping, test.timeout) })
+				r.Run("", func(r *fakeRunner) { waitForRunning(r, ep, test.mapping, test.timeout) })
 				assert.Equal(t, test.attempts, attempts)
 				assert.Error(t, lastErr(), "the last attempt's context is still open")
 				require.Len(t, r.logs, test.logs)
@@ -273,12 +284,6 @@ engine:other{rank="2"} 1
 			})
 		})
 	}
-}
-
-type roundTripFunc func(*http.Request) string
-
-func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
-	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(f(req)))}, nil
 }
 
 // TestCheckExporter drives the whole check against canned endpoints, since no checked-in profile has a sum yet.
@@ -338,30 +343,30 @@ engine:active `
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				ports := endpointPorts{inference: 1, engineMetrics: 2, exporter: 3}
 				var scrapes []string
 				var inferences atomic.Int32 // the held request runs in its own goroutine
-				client := &http.Client{Transport: roundTripFunc(func(req *http.Request) string {
-					switch req.URL.Port() {
-					case "1":
+				ep := fakeEndpoints(func(_ context.Context, url string) (string, error) {
+					switch url {
+					case inferenceURL:
 						inferences.Add(1)
-					case "2":
+						return "", nil
+					case engineMetricsURL:
 						// Scrapes take time, so a gate that stops pausing still reaches its deadline on the fake clock.
 						time.Sleep(time.Millisecond)
 						scrapes = append(scrapes, "engine")
-						return engineMetrics + fmt.Sprintln(min(len(scrapes)-1, 1))
-					case "3":
+						return engineMetrics + fmt.Sprintln(min(len(scrapes)-1, 1)), nil
+					case exporterMetricsURL:
 						scrapes = append(scrapes, "exporter")
 						return strings.ReplaceAll(gauge+"X 1\n", "X", contract.Signals[running].PrometheusName) +
-							strings.ReplaceAll(test.emitted, "X", contract.Signals[test.signal].PrometheusName)
+							strings.ReplaceAll(test.emitted, "X", contract.Signals[test.signal].PrometheusName), nil
 					}
-					return ""
-				})}
+					return "", fmt.Errorf("unexpected request to %s", url)
+				})
 				signals := map[string]string{running: active}
 				signals[test.signal] = test.mapping
 				r := &fakeRunner{}
 				r.Run("", func(r *fakeRunner) {
-					checkExporter(r, &profile.Profile{Signals: signals}, endpoints{client: client, host: "pod", ports: ports}, "test")
+					checkExporter(r, &profile.Profile{Signals: signals}, ep, "test")
 				})
 				assert.Equal(t, test.scrapes, strings.Join(scrapes, ">"))
 				wantInferences := warmupCount + 1
