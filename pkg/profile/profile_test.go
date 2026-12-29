@@ -27,6 +27,8 @@ import (
 )
 
 const (
+	phaseSignalName = "gen_ai.server.request.phase.duration"
+	phaseAttribute  = "gen_ai.inference.phase"
 	// requestDurationSignal is the contract signal the test profiles map.
 	requestDurationSignal = "gen_ai.server.request.duration"
 	// requestDurationMetric is the test metric that provides requestDurationSignal.
@@ -147,7 +149,7 @@ func TestMappings(t *testing.T) {
 		decodeKey  = `gen_ai.server.request.phase.duration{"gen_ai.inference.phase"="decode"}`
 		queueKey   = `gen_ai.server.request.phase.duration{"gen_ai.inference.phase"="queue"}`
 	)
-	phaseSignal := contract.Signals[contract.RequestPhaseDurationSignal]
+	phaseSignal := contract.Signals[phaseSignalName]
 	durationSignal := contract.Signals[requestDurationSignal]
 
 	tests := []struct {
@@ -170,15 +172,15 @@ func TestMappings(t *testing.T) {
 				decodeKey:  "test:decode_seconds",
 			},
 			expectedMappings: []Mapping{
-				{Signal: phaseSignal, Attributes: map[string]string{contract.RequestPhaseAttribute: "decode"}, PromQL: "test:decode_seconds"},
-				{Signal: phaseSignal, Attributes: map[string]string{contract.RequestPhaseAttribute: "prefill"}, PromQL: prefillMetric},
+				{Signal: phaseSignal, Attributes: map[string]string{phaseAttribute: "decode"}, PromQL: "test:decode_seconds"},
+				{Signal: phaseSignal, Attributes: map[string]string{phaseAttribute: "prefill"}, PromQL: prefillMetric},
 			},
 		},
 		{
 			name:    "Whitespace around the selector",
 			signals: map[string]string{`gen_ai.server.request.phase.duration { "gen_ai.inference.phase" = "queue" }`: "test:queue_seconds"},
 			expectedMappings: []Mapping{
-				{Signal: phaseSignal, Attributes: map[string]string{contract.RequestPhaseAttribute: "queue"}, PromQL: "test:queue_seconds"},
+				{Signal: phaseSignal, Attributes: map[string]string{phaseAttribute: "queue"}, PromQL: "test:queue_seconds"},
 			},
 		},
 		{
@@ -188,7 +190,7 @@ func TestMappings(t *testing.T) {
 		},
 		{
 			name:        "Required attribute missing",
-			signals:     map[string]string{contract.RequestPhaseDurationSignal: prefillMetric},
+			signals:     map[string]string{phaseSignalName: prefillMetric},
 			expectedErr: "requires attribute 'gen_ai.inference.phase'",
 		},
 		{
@@ -231,7 +233,7 @@ func TestMappings(t *testing.T) {
 			name:    "Unquoted dotted attribute",
 			signals: map[string]string{`gen_ai.server.request.phase.duration{gen_ai.inference.phase="queue"}`: anyMetric},
 			expectedMappings: []Mapping{
-				{Signal: phaseSignal, Attributes: map[string]string{contract.RequestPhaseAttribute: "queue"}, PromQL: anyMetric},
+				{Signal: phaseSignal, Attributes: map[string]string{phaseAttribute: "queue"}, PromQL: anyMetric},
 			},
 		},
 		{

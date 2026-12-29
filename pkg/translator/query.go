@@ -59,7 +59,7 @@ func newMapping(pm profile.Mapping) (mapping, error) {
 func attributeLabels(signal *contract.Signal, values map[string]string) (prometheus.Labels, error) {
 	labels := make(prometheus.Labels, len(values))
 	for name, value := range values {
-		attribute, ok := signal.Attribute(name)
+		attribute, ok := signal.Attributes[name]
 		if !ok {
 			return nil, fmt.Errorf("signal '%s' has no attribute '%s'", signal.Name, name)
 		}

@@ -48,12 +48,10 @@ type Profile struct {
 
 // Mapping is one parsed profile entry.
 type Mapping struct {
-	// Signal is the contract signal the mapping provides.
 	Signal *contract.Signal
-	// Attributes maps attribute names to the values this entry sets. Empty for signals without attributes.
+	// Attributes maps attribute names to their values. Empty for signals without attributes.
 	Attributes map[string]string
-	// PromQL selects the engine's native metric.
-	PromQL string
+	PromQL     string
 }
 
 // Mappings parses and checks every profile entry, sorted by key. It returns all problems it finds at once.
@@ -169,19 +167,19 @@ func parseKey(key string) (string, map[string]string, error) {
 func validateAttributes(signal *contract.Signal, attributes map[string]string) error {
 	var errs []error
 	for _, name := range slices.Sorted(maps.Keys(attributes)) {
-		declared, ok := signal.Attribute(name)
+		declared, ok := signal.Attributes[name]
 		if !ok {
 			errs = append(errs, fmt.Errorf("signal '%s' has no attribute '%s'", signal.Name, name))
 			continue
 		}
-		if value := attributes[name]; !declared.Allows(value) {
+		if value := attributes[name]; !slices.Contains(declared.AllowedValues, value) {
 			errs = append(errs, fmt.Errorf("attribute '%s' of signal '%s' does not allow '%s'; allowed values: %s",
-				name, signal.Name, value, strings.Join(declared.Values, ", ")))
+				name, signal.Name, value, strings.Join(declared.AllowedValues, ", ")))
 		}
 	}
-	for _, declared := range signal.Attributes {
-		if _, ok := attributes[declared.Name]; !ok {
-			errs = append(errs, fmt.Errorf("signal '%s' requires attribute '%s'", signal.Name, declared.Name))
+	for _, name := range slices.Sorted(maps.Keys(signal.Attributes)) {
+		if _, ok := attributes[name]; !ok {
+			errs = append(errs, fmt.Errorf("signal '%s' requires attribute '%s'", signal.Name, name))
 		}
 	}
 	return errors.Join(errs...)

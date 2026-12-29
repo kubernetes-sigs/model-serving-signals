@@ -255,10 +255,14 @@ func TestNewRejectsInvalidPromQL(t *testing.T) {
 	}
 }
 
+// phaseHelp takes the description from the contract, so the tests don't change when the description does.
+var phaseHelp = "# HELP gen_ai_server_request_phase_duration_seconds " + contract.Signals[phaseSignalName].Description + "\n" +
+	"# TYPE gen_ai_server_request_phase_duration_seconds histogram\n"
+
 const (
-	phaseHelp = "# HELP gen_ai_server_request_phase_duration_seconds [ALPHA] Time a request spends in one phase on the server, broken down by phase: queue, prefill or decode. Each request records one observation per phase, so compute quantiles per phase; a quantile across all phases does not describe any request.\n" +
-		"# TYPE gen_ai_server_request_phase_duration_seconds histogram\n"
-	prefillKey = `gen_ai.server.request.phase.duration{"gen_ai.inference.phase"="prefill"}`
+	phaseSignalName = "gen_ai.server.request.phase.duration"
+	phaseAttribute  = "gen_ai.inference.phase"
+	prefillKey      = `gen_ai.server.request.phase.duration{"gen_ai.inference.phase"="prefill"}`
 	// prefillMetric and decodeMetric are the native per-phase histograms in phaseExposition.
 	prefillMetric = "engine:prefill_seconds"
 	decodeMetric  = "engine:decode_seconds"
@@ -410,7 +414,7 @@ func TestNewRejectsUndeclaredAttribute(t *testing.T) {
 	// profile.Mappings never returns this, but the translator must not emit a label the contract does not declare.
 	_, err := newMapping(profile.Mapping{
 		Signal:     contract.Signals[queryRunningSignal],
-		Attributes: map[string]string{contract.RequestPhaseAttribute: "queue"},
+		Attributes: map[string]string{phaseAttribute: "queue"},
 		PromQL:     "engine:requests",
 	})
 	require.ErrorContains(t, err, "has no attribute")
@@ -419,11 +423,11 @@ func TestNewRejectsUndeclaredAttribute(t *testing.T) {
 func TestCollectRejectsDuplicateSeriesAcrossMappings(t *testing.T) {
 	// A valid profile cannot produce two mappings with the same attribute values, so build them by hand
 	// to check that series are deduplicated across all mappings of a signal, not just within one.
-	signal := contract.Signals[contract.RequestPhaseDurationSignal]
+	signal := contract.Signals[phaseSignalName]
 	newPrefill := func(promQL string) mapping {
 		m, err := newMapping(profile.Mapping{
 			Signal:     signal,
-			Attributes: map[string]string{contract.RequestPhaseAttribute: "prefill"},
+			Attributes: map[string]string{phaseAttribute: "prefill"},
 			PromQL:     promQL,
 		})
 		require.NoError(t, err)
@@ -464,11 +468,11 @@ engine:other_seconds_bucket{model_name="tiny",le="+Inf"} 5
 engine:other_seconds_sum{model_name="tiny"} 5
 engine:other_seconds_count{model_name="tiny"} 5
 `
-	signal := contract.Signals[contract.RequestPhaseDurationSignal]
+	signal := contract.Signals[phaseSignalName]
 	newPrefill := func(promQL string) mapping {
 		m, err := newMapping(profile.Mapping{
 			Signal:     signal,
-			Attributes: map[string]string{contract.RequestPhaseAttribute: "prefill"},
+			Attributes: map[string]string{phaseAttribute: "prefill"},
 			PromQL:     promQL,
 		})
 		require.NoError(t, err)

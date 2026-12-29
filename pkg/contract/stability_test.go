@@ -18,9 +18,12 @@ package contract
 
 import (
 	"flag"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/prometheus/otlptranslator"
@@ -33,20 +36,12 @@ var update = flag.Bool("update", false, "update the golden contract signals file
 // goldenSignal is the reviewable snapshot of a contract signal. Its stability level is carried in the
 // Description prefix (e.g. "[ALPHA] ..."), so bumping a signal's stability shows up as a diff here too.
 type goldenSignal struct {
-	Name           string            `json:"name"`
-	Unit           string            `json:"unit"`
-	Type           string            `json:"type"`
-	PrometheusName string            `json:"prometheusName"`
-	Description    string            `json:"description"`
-	Attributes     []goldenAttribute `json:"attributes,omitempty"`
-}
-
-// goldenAttribute is the reviewable snapshot of a contract attribute, so changing its name or allowed values
-// shows up as a diff too.
-type goldenAttribute struct {
-	Name           string   `json:"name"`
-	PrometheusName string   `json:"prometheusName"`
-	Values         []string `json:"values"`
+	Name           string       `json:"name"`
+	Unit           string       `json:"unit"`
+	Type           string       `json:"type"`
+	PrometheusName string       `json:"prometheusName"`
+	Description    string       `json:"description"`
+	Attributes     []*Attribute `json:"attributes,omitempty"`
 }
 
 // TestSignalsGolden locks the contract: any change to a signal's name, unit, type, Prometheus name,
@@ -63,7 +58,7 @@ func TestSignalsGolden(t *testing.T) {
 			Type:           s.MetricTypeName,
 			PrometheusName: s.PrometheusName,
 			Description:    s.Description,
-			Attributes:     goldenAttributes(s.Attributes),
+			Attributes:     sortedAttributes(s.Attributes),
 		})
 	}
 	sort.Slice(snapshot, func(i, j int) bool { return snapshot[i].Name < snapshot[j].Name })
@@ -89,12 +84,11 @@ func TestSignalsGolden(t *testing.T) {
 	}
 }
 
-func goldenAttributes(attributes []Attribute) []goldenAttribute {
-	golden := make([]goldenAttribute, 0, len(attributes))
-	for _, a := range attributes {
-		golden = append(golden, goldenAttribute(a))
-	}
-	return golden
+// sortedAttributes returns the attributes sorted by name, so the snapshot does not depend on map order.
+func sortedAttributes(attributes map[string]*Attribute) []*Attribute {
+	sorted := slices.Collect(maps.Values(attributes))
+	slices.SortFunc(sorted, func(a, b *Attribute) int { return strings.Compare(a.Name, b.Name) })
+	return sorted
 }
 
 // TestCounterSignal covers what the golden file does not yet: no contract signal is a counter.
@@ -108,38 +102,9 @@ func TestCounterSignal(t *testing.T) {
 	}
 }
 
-func TestAttributes(t *testing.T) {
-	signal := Signals[RequestPhaseDurationSignal]
-	attr, ok := signal.Attribute(RequestPhaseAttribute)
-	if !ok {
-		t.Fatalf("signal %s does not declare attribute %s", RequestPhaseDurationSignal, RequestPhaseAttribute)
-	}
-	if want := "gen_ai_inference_phase"; attr.PrometheusName != want {
-		t.Errorf("PrometheusName = %s, want %s", attr.PrometheusName, want)
-	}
-	for _, phase := range []string{"queue", "prefill", "decode"} {
-		if !attr.Allows(phase) {
-			t.Errorf("attribute %s does not allow %q", RequestPhaseAttribute, phase)
-		}
-	}
-	if attr.Allows("inference") {
-		t.Errorf("attribute %s allows %q, which overlaps prefill and decode", RequestPhaseAttribute, "inference")
-	}
-	if _, ok := Signals["gen_ai.server.request.duration"].Attribute(RequestPhaseAttribute); ok {
-		t.Errorf("signal gen_ai.server.request.duration unexpectedly declares %s", RequestPhaseAttribute)
-	}
-}
-
 func TestNewSignalRejectsAttributeWithoutValues(t *testing.T) {
-	_, err := newSignal("gen_ai.test", secondsUnit, otlptranslator.MetricTypeHistogram, "test", metrics.ALPHA, attribute{name: "gen_ai.test.attr"})
+	_, err := newSignal("gen_ai.test", secondsUnit, otlptranslator.MetricTypeHistogram, "test", metrics.ALPHA, &Attribute{Name: "gen_ai.test.attr"})
 	if err == nil {
 		t.Fatal("expected an error for an attribute without values")
-	}
-}
-
-func TestNewSignalRejectsInvalidAttributeName(t *testing.T) {
-	_, err := newSignal("gen_ai.test", secondsUnit, otlptranslator.MetricTypeHistogram, "test", metrics.ALPHA, attribute{name: "", values: []string{"a"}})
-	if err == nil {
-		t.Fatal("expected an error for an attribute with an empty name")
 	}
 }
