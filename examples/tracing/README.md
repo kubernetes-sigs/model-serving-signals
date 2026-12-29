@@ -20,10 +20,10 @@ inference_request
 SGLang children carry `derived` and use the engine's stage timestamps.
 
 For disaggregated serving, configure separate services with `role: prefill`
-and `role: decode`. If both instances share a service name, omit `role` and set
-`gen_ai.inference.engine.role` on each resource. The processor preserves both
-native span trees and their parent relationships. Leaving `role: unified` on
-unlabeled instances can cause a single request to be counted twice.
+and `role: decode`. If both instances share a service name, omit `role`.
+The processor passes through the resources and native spans unchanged.
+Leaving `role: unified` on unlabeled instances can cause a single request
+to be counted twice.
 
 ## Build and run
 

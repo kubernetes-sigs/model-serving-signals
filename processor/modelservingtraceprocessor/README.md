@@ -27,15 +27,18 @@ pass through. Each entry accepts the following options.
 
 | Option | Meaning |
 | --- | --- |
-| `engine` | Required. Selects the `vllm` or `sglang` mapping and supplies a missing `gen_ai.inference.engine.name`. |
-| `role` | Optional. Supplies the resource's fixed `gen_ai.inference.engine.role`. Omit when the engine or deployment sets it per instance. |
+| `engine` | Required. Selects the `vllm` or `sglang` mapping and supplies a missing `gen_ai.inference.engine.name` on unified resources. |
+| `role` | Optional. Selects a fixed deployment role (`unified`, `prefill`, or `decode`) for this service. |
 | `model` | Optional. Supplies a missing `gen_ai.request.model` only when every caller uses the same alias. |
 | `estimate_phase_timestamps` | Optional, vLLM only. Use measured durations to generate phase spans with estimated timestamps. Defaults to `false` for strict adherence to the draft. |
 
-Only `unified` instances produce a normalized request. With unknown roles, conflicting
-metadata or dedicated `prefill` and `decode` instances, the original span tree passes
-through. A role identifies an instance but cannot locate a KV transfer or join the
-two legs of a disaggregated request.
+Only `unified` instances produce a normalized request. The processor uses `role`
+for selection and never writes it to the resource. If a deployment already sets
+`gen_ai.inference.engine.role` per instance, omit the fixed role to use that value.
+This attribute is outside the Phase 1 contract.
+
+For dedicated `prefill` or `decode` instances, unknown roles, or conflicting metadata,
+the processor passes through both the resource and the native spans unchanged.
 
 ## Native inputs and output
 

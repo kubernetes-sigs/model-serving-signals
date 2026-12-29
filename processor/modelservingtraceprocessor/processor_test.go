@@ -17,6 +17,7 @@ limitations under the License.
 package modelservingtraceprocessor
 
 import (
+	"bytes"
 	"context"
 	"math"
 	"testing"
@@ -140,6 +141,10 @@ func TestVLLMPreservesDurations(t *testing.T) {
 		before := a.AsRaw()
 		process(t, td, services)
 		process(t, td, services)
+		resource := td.ResourceSpans().At(0).Resource().Attributes()
+		if _, ok := resource.Get(roleKey); ok || strAttr(resource, engineKey) != vllm {
+			t.Fatalf("unexpected unified resource attributes: %v", resource.AsRaw())
+		}
 		if spans.Len() != 1 || s.Name() != request || s.Kind() != ptrace.SpanKindServer {
 			t.Fatal("normalize only the request when only durations are available")
 		}
@@ -255,6 +260,43 @@ func TestSharedCollector(t *testing.T) {
 		} else if spans.Len() != 1 || spans.At(0).Name() != "llm_request" {
 			t.Errorf("unexpected conversion for %s", name)
 		}
+	}
+}
+
+func TestDisaggregatedPassThrough(t *testing.T) {
+	for _, source := range []string{"config", "resource"} {
+		t.Run(source, func(t *testing.T) {
+			fromResource := source == "resource"
+			td := ptrace.NewTraces()
+			add(group(td, "gateway"), "route", 10, 0, 50, 1100)
+			services := make(map[string]Service)
+			for i, role := range []string{prefill, decode} {
+				name := role
+				svc := Service{Engine: vllm, Role: role, Model: alias, EstimatePhaseTimestamps: true}
+				if fromResource {
+					name, svc.Role = server, ""
+				}
+				services[name] = svc
+				s := vllmRequest(group(td, name))
+				s.SetSpanID(pcommon.SpanID{byte(i + 1)})
+				if fromResource {
+					td.ResourceSpans().At(i+1).Resource().Attributes().PutStr(roleKey, role)
+				}
+			}
+			marshal := func() []byte {
+				t.Helper()
+				data, err := (&ptrace.JSONMarshaler{}).MarshalTraces(td)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return data
+			}
+			before := marshal()
+			process(t, td, services)
+			if !bytes.Equal(before, marshal()) {
+				t.Fatal("disaggregated resources and spans must pass through unchanged")
+			}
+		})
 	}
 }
 

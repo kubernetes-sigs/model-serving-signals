@@ -117,25 +117,24 @@ func (p *traceProcessor) ConsumeTraces(ctx context.Context, td ptrace.Traces) er
 	return p.next.ConsumeTraces(ctx, td)
 }
 
-// Trust explicit deployment metadata only. A KV connector's direction and
-// service name substrings cannot reliably identify an instance's role.
+// Use the role only to select unified resources. A P/D leg is not an
+// entire logical request, so leave both its resource and spans untouched.
 func (s Service) selectResource(attrs pcommon.Map) bool {
-	engine, hasEngine := attrs.Get(engineKey)
-	role, hasRole := attrs.Get(roleKey)
-	if hasEngine && engine.Str() != s.Engine {
+	role := s.Role
+	if declared, ok := attrs.Get(roleKey); ok {
+		if role != "" && role != declared.Str() {
+			return false
+		}
+		role = declared.Str()
+	}
+	if role != "unified" {
 		return false
 	}
-	if hasRole && (role.Str() == "" || s.Role != "" && role.Str() != s.Role) {
-		return false
+	if engine, ok := attrs.Get(engineKey); ok {
+		return engine.Str() == s.Engine
 	}
-	if !hasRole && s.Role != "" {
-		attrs.PutStr(roleKey, s.Role)
-	}
-	if !hasEngine {
-		attrs.PutStr(engineKey, s.Engine)
-	}
-	// A P/D leg is not an entire logical request. Keep its original tree.
-	return strAttr(attrs, roleKey) == "unified"
+	attrs.PutStr(engineKey, s.Engine)
+	return true
 }
 
 func (s Service) isRequest(span ptrace.Span) bool {
