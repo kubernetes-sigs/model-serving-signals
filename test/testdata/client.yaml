@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    app: curl
+  name: curl
+spec:
+  containers:
+  - command:
+    - tail
+    - -f
+    - /dev/null
+    image: curlimages/curl:8.12.1
+    imagePullPolicy: IfNotPresent
+    name: curl
+  restartPolicy: Never
+  # tail ignores SIGTERM, so do not wait for it on deletion.
+  terminationGracePeriodSeconds: 0
