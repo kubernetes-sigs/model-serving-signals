@@ -115,6 +115,10 @@ verify-boilerplate: ## Verify license boilerplate headers on source files.
 test: fmt vet lint verify-boilerplate verify-grafana ## Run unit tests.
 	go test $$(go list ./... | grep -v /test/e2e)
 
+.PHONY: test-unit
+test-unit: fmt vet lint verify-boilerplate verify-grafana ## Run unit tests.
+	go test $$(go list ./... | grep -v /test/e2e)
+
 .PHONY: update-contract-golden
 update-contract-golden: ## Regenerate the contract signals golden file.
 	go test ./pkg/contract -run TestSignalsGolden -update
