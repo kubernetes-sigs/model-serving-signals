@@ -6,15 +6,16 @@
 
 This contract defines the spans, timing boundaries, and attributes for one inference request.
 It covers successful autoregressive text generation with a single output sequence and at least one output token.
-Prefill and decode can run on the same instance or on separate instances (P/D disaggregation).
+The same engine instance handles both prefill and decode.
 Streaming and non-streaming responses use the same engine-side token boundaries.
 
 Preemption and speculative decoding are out of scope.
+A future proposal can cover disaggregated prefill and decode (P/D), engine instance roles, and KV cache transfers.
 
 ## Spans
 
 Record one `inference_request` span per sampled logical request. Each phase appears at most once as a direct child
-of that span, with the same trace ID. In a P/D deployment, apply these requirements once across both instances.
+of that span, with the same trace ID.
 
 | Span | Kind | Requirement | Starts when | Ends when |
 | --- | --- | --- | --- | --- |
@@ -45,16 +46,6 @@ condition holds. Omit unknown values. Never substitute zero or an empty string f
 | `service.name` | string | Required | Logical name of the model service, shared by its replicas. |
 | `service.instance.id` | string | Recommended | Identifier of the service instance handling the request. |
 | `gen_ai.inference.engine.name` | string | Recommended | Inference engine name, such as `vllm` or `sglang`. |
-| `gen_ai.inference.engine.role` | string | Recommended for a fixed role | The role of the engine instance in the deployment, as defined below. |
-
-| `gen_ai.inference.engine.role` | Semantics |
-| --- | --- |
-| `prefill` | The instance is dedicated to prefill. |
-| `decode` | The instance is dedicated to decode. |
-| `unified` | The instance handles both prefill and decode for the same request. |
-
-In a P/D deployment, use the role to distinguish spans from the two instances in the same trace.
-Omit the attribute if the role is unknown or varies by request. The role alone cannot establish phase boundaries.
 
 ### Request span (`inference_request`)
 
@@ -95,7 +86,6 @@ Times are relative to the start of the request. The example shows a subset of at
 ```text
 Resource
   service.name = "chat-service"
-  gen_ai.inference.engine.role = "unified"
 
 inference_request [0–110 ms]
 │ gen_ai.request.model = "chat-default"
@@ -123,4 +113,3 @@ trace would omit the decode span.
   The attribute name for this distinction remains open.
 - **Preemption.** This contract does not require preemption detection or counts. If a request is preempted,
   prefill or decode time may include further queueing and recomputation.
-- **P/D disaggregation.** Keep time spent waiting for KV cache transfer separate from prefill computation.
