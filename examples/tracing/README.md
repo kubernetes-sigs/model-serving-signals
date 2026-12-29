@@ -4,9 +4,9 @@ Build a Collector with the [model serving trace processor](../../processor/model
 and send it the native OTLP traces of a vLLM or SGLang server. The processor
 is a separate Go module and can also be added to an existing Collector distribution.
 
-The sample configuration produces the same phase names on both engines.
-Filter on `gen_ai.inference.phase` to see this view. A one-token response
-omits `inference.decode`.
+The sample configuration assumes `role: unified` for both engines and produces
+the same phase names. Filter on `gen_ai.inference.phase` to see this view.
+A one-token response omits `inference.decode`.
 
 ```text
 inference_request
@@ -18,6 +18,12 @@ inference_request
 **Timing accuracy.** vLLM reports durations, so this example explicitly enables
 `estimate_phase_timestamps`. Its children carry `model_serving_signals.phase.source=estimated`.
 SGLang children carry `derived` and use the engine's stage timestamps.
+
+For disaggregated serving, configure separate services with `role: prefill`
+and `role: decode`. If both instances share a service name, omit `role` and set
+`gen_ai.inference.engine.role` on each resource. The processor preserves both
+native span trees and their parent relationships. Leaving `role: unified` on
+unlabeled instances can cause a single request to be counted twice.
 
 ## Build and run
 
@@ -63,7 +69,7 @@ docker run --rm -p 127.0.0.1:4317:4317 \
   -v "$PWD/bin/traces:/out" alpine:3.22 /collector --config=/collector.yaml
 ```
 
-Pass `--file bin/traces/mss-traces.jsonl` to the verification script below.
+The container writes OTLP JSON lines to `bin/traces/mss-traces.jsonl` on the host.
 
 ## Start a server
 
@@ -85,9 +91,9 @@ OTEL_SERVICE_NAME=vllm OTEL_BSP_SCHEDULE_DELAY=200 \
 
 The processor preserves the measured queue, prefill and decode durations. It
 [estimates their position within the request](../../processor/modelservingtraceprocessor/#vllm).
-For strict draft semantics, disable `estimate_phase_timestamps` and run
-`python3 verify.py vllm --strict`. This keeps the durations on the request
-without generating children. A vLLM-only pipeline can omit `groupbytrace`.
+For strict draft semantics, set `estimate_phase_timestamps: false` to keep the
+durations on the request without generating children. A vLLM-only pipeline
+can omit `groupbytrace`.
 
 ### SGLang 0.5.23
 
@@ -106,19 +112,15 @@ Route all spans of one trace to the same Collector. `groupbytrace` waits
 cold starts and both SDK export delays. A short wait can split the trace. A
 longer wait increases memory use and export latency. Size `num_traces` accordingly.
 
-## Verify
+## Send a request
 
-From a second terminal in this directory, run the command for the active server.
-[verify.py](verify.py) uses the Python standard library and needs access to the output file.
+From a second terminal, send a completion to the active server.
 
 ```sh
-python3 verify.py vllm --check-metrics
-python3 verify.py sglang --check-metrics
+curl http://127.0.0.1:8000/v1/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"trace-demo","prompt":"Count to ten","max_tokens":8}'
 ```
 
-Each run sends streaming and non-streaming completions for one, two and eight
-tokens with distinct W3C trace parents. It checks token totals, request identity
-and engine-specific timing. The optional `--check-metrics` compares the count and
-sum of native histograms for all three vLLM durations and the SGLang queue.
-Use it only on an idle server. Use `--url` and `--file` to change the endpoint
-and output path. Keep `--timeout` (default 90 seconds) above the aggregation wait.
+After the aggregation wait, inspect the Collector output file for
+`inference_request` and its phase spans.

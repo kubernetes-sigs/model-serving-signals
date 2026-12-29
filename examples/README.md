@@ -6,7 +6,7 @@ Working examples of model serving metrics and traces.
 
 [`tracing/`](tracing/) builds an OpenTelemetry Collector with the experimental
 [`modelservingtrace` processor](../processor/modelservingtraceprocessor/).
-It includes a configuration and a verification script for native vLLM and SGLang traces.
+It includes a sample Collector configuration for native vLLM and SGLang traces.
 
 ## vLLM + exporter sidecar
 
