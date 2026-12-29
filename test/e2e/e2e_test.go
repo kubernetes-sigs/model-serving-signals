@@ -16,11 +16,11 @@ limitations under the License.
 
 // Package e2e verifies the metrics exporter end to end against simulated or
 // real inference engines. hack/test-e2e.sh selects the cluster, a new kind
-// cluster or the current kubeconfig context; this test does the rest. For each
-// manifest directory in E2E_MANIFEST_DIRS it deploys the YAML files in it
-// (engine + exporter),
-// reaches its Service with curl from a client pod, drives inference load, and
-// checks every contract signal against the native metric that feeds it.
+// cluster or the current kubeconfig context; this test does the rest. It
+// deploys the YAML files in E2E_MANIFEST_DIR (engine + exporter), reaches their
+// Service with curl from a client pod, drives inference load, and checks every
+// contract signal in the profile E2E_PROFILE against the native metric that
+// feeds it.
 //
 // The test controls timing: it first lets a batch of requests complete
 // (populating histograms), then holds one request in-flight so the running
@@ -35,7 +35,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -54,55 +53,35 @@ import (
 )
 
 const (
-	// go test runs in the package directory.
-	repoRoot    = "../.."
-	profilesDir = repoRoot + "/config/profiles"
 	// curlClientDir holds the curl client pod the test sends its requests from.
 	curlClientDir = "../testdata"
-	// Manifest directories are relative to the repository root.
-	defaultManifestDirs = "config/manifests/mocker/vllm,config/manifests/mocker/sglang,config/manifests/mocker/trt-llm"
-	warmupCount         = 5
-	scrapeTimeout       = 5 * time.Second
+	warmupCount   = 5
+	scrapeTimeout = 5 * time.Second
 	// A real engine lists its model before it can serve it.
 	inferenceTimeout = 10 * time.Minute
 )
 
-// TestExporterMatchesEngine runs the check once per manifest directory: it
-// deploys the YAML files in the directory, checks the exporter, and deletes
-// them. The directory's base name is the engine, and names its profile.
-// Directories run one at a time because they share the cluster.
+// TestExporterMatchesEngine deploys the manifests in E2E_MANIFEST_DIR, checks
+// the exporter against the engine profile in E2E_PROFILE, and deletes them.
+// Both are paths, absolute or relative to this package's directory.
 func TestExporterMatchesEngine(t *testing.T) {
 	c := newCluster(t)
+	p, err := profile.New(requireEnv(t, "E2E_PROFILE"))
+	if err != nil {
+		t.Fatalf("load profile: %v", err)
+	}
+	manifests := loadManifestsFromDir(t, requireEnv(t, "E2E_MANIFEST_DIR"))
 	curlManifests := loadManifestsFromDir(t, curlClientDir)
 	t.Cleanup(func() { c.cleanup(t, curlManifests) })
 	c.deploy(t, curlManifests)
 
-	for dir := range strings.SplitSeq(envOr("E2E_MANIFEST_DIRS", defaultManifestDirs), ",") {
-		dir = strings.TrimSpace(dir)
-		if dir == "" {
-			continue
-		}
-		engine := filepath.Base(dir)
-		t.Run(engine, func(t *testing.T) {
-			p, err := profile.New(filepath.Join(profilesDir, engine+".yaml"))
-			if err != nil {
-				t.Fatalf("load profile: %v", err)
-			}
-			if !filepath.IsAbs(dir) {
-				dir = filepath.Join(repoRoot, dir)
-			}
+	t.Cleanup(func() { c.cleanup(t, manifests) })
+	c.deploy(t, manifests)
 
-			manifests := loadManifestsFromDir(t, dir)
-			t.Cleanup(func() { c.cleanup(t, manifests) })
-
-			c.deploy(t, manifests)
-
-			ep := c.serviceEndpoints(t, manifests)
-			model := waitForModel(t, ep)
-			waitForInference(t, ep, model, inferenceTimeout)
-			checkExporter(t, p, ep, model)
-		})
-	}
+	ep := c.serviceEndpoints(t, manifests)
+	model := waitForModel(t, ep)
+	waitForInference(t, ep, model, inferenceTimeout)
+	checkExporter(t, p, ep, model)
 }
 
 // waitForInference polls until a completion request succeeds.

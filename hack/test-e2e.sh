@@ -14,8 +14,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Runs the Go e2e test, which deploys and checks each manifest directory in
-# E2E_MANIFEST_DIRS.
+# Runs the Go e2e test for one engine: it deploys the manifests in
+# E2E_MANIFEST_DIR and checks the exporter against the engine profile in
+# E2E_PROFILE. Both are required, as paths relative to the repository root or
+# absolute. E2E_NAMESPACE, the existing namespace to deploy into, and
+# E2E_ENGINE_METRICS_PATH, where the engine serves its native metrics, are
+# required too.
 #
 # USE_KIND=true: creates a new kind cluster for the run and deletes it on exit
 # unless E2E_KEEP_CLUSTER=true. The exporter image under test is
@@ -31,6 +35,19 @@ set -o pipefail
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "${REPO_ROOT}"
+
+# input validation
+: "${E2E_PROFILE:?must be set to the engine profile file}"
+: "${E2E_MANIFEST_DIR:?must be set to the directory of manifests to deploy}"
+: "${E2E_NAMESPACE:?must be set to the namespace to deploy into}"
+: "${E2E_ENGINE_METRICS_PATH:?must be set to the path of the engine native metrics}"
+
+if [[ "${E2E_PROFILE}" != /* ]]; then # if E2E_PROFILE is relative path, prepend REPO_ROOT to make it full path.
+    E2E_PROFILE="${REPO_ROOT}/${E2E_PROFILE}"
+fi
+if [[ "${E2E_MANIFEST_DIR}" != /* ]]; then # if E2E_MANIFEST_DIR is relative path, prepend REPO_ROOT to make it full path.
+    E2E_MANIFEST_DIR="${REPO_ROOT}/${E2E_MANIFEST_DIR}"
+fi
 
 KIND_CLUSTER_NAME="model-serving-signals-e2e"
 # Name of the exporter image built from the working tree.
@@ -83,6 +100,8 @@ else
   log "using cluster ${E2E_KUBE_CONTEXT} and exporter image ${E2E_METRICS_EXPORTER_IMAGE}"
 fi
 
-log "running Go e2e tests"
-E2E_KUBE_CONTEXT="${E2E_KUBE_CONTEXT}" E2E_METRICS_EXPORTER_IMAGE="${E2E_METRICS_EXPORTER_IMAGE}" \
+log "running Go e2e tests for profile '${E2E_PROFILE}' and manifests from dir '${E2E_MANIFEST_DIR}'"
+E2E_PROFILE="${E2E_PROFILE}" E2E_MANIFEST_DIR="${E2E_MANIFEST_DIR}" \
+  E2E_NAMESPACE="${E2E_NAMESPACE}" E2E_ENGINE_METRICS_PATH="${E2E_ENGINE_METRICS_PATH}" \
+  E2E_KUBE_CONTEXT="${E2E_KUBE_CONTEXT}" E2E_METRICS_EXPORTER_IMAGE="${E2E_METRICS_EXPORTER_IMAGE}" \
   go test -count=1 -v -timeout 45m ./test/e2e/...

@@ -48,6 +48,21 @@ JB_VERSION ?= v0.6.0
 GRAFANA_DIR ?= grafana
 GRAFANA_OUT_DIR ?= $(GRAFANA_DIR)/dashboards_out
 
+# E2E_PROFILE is the engine profile the test-e2e target checks the exporter against
+E2E_PROFILE ?= config/profiles/vllm.yaml
+# E2E_MANIFEST_DIR is the directory of manifests the e2e test deploys.
+E2E_MANIFEST_DIR ?= config/manifests/mocker/vllm
+
+# E2E_NAMESPACE is the existing namespace the test-e2e target deploys into.
+E2E_NAMESPACE ?= default
+# E2E_ENGINE_METRICS_PATH is the path the engine serves its native metrics on.
+E2E_ENGINE_METRICS_PATH ?= /metrics
+
+# E2E_USE_KIND is used by the test-e2e target. When true, the tests run in a
+# new kind cluster. When false, they run against the current kubeconfig context,
+# and it is the caller's responsibility that the cluster can pull E2E_METRICS_EXPORTER_IMAGE.
+E2E_USE_KIND ?= true
+
 ##@ General
 
 # The help target prints out all targets with their descriptions organized
@@ -104,15 +119,11 @@ test: fmt vet lint verify-boilerplate verify-grafana ## Run unit tests.
 update-contract-golden: ## Regenerate the contract signals golden file.
 	go test ./pkg/contract -run TestSignalsGolden -update
 
-# E2E_USE_KIND is used by the test-e2e target. When true, the tests run in a
-# new kind cluster. When false, they run against the current kubeconfig context,
-# and it is the caller's responsibility that the cluster can pull
-# E2E_METRICS_EXPORTER_IMAGE.
-E2E_USE_KIND ?= true
-
 .PHONY: test-e2e
-test-e2e: kind ## Run end-to-end tests in a new kind cluster, or in the current cluster with E2E_USE_KIND=false.
-	PATH="$(LOCALBIN):$$PATH" USE_KIND=$(E2E_USE_KIND) ./hack/test-e2e.sh
+test-e2e: kind ## Run end-to-end tests for one engine in a new kind cluster, or in the current cluster with E2E_USE_KIND=false.
+	PATH="$(LOCALBIN):$$PATH" E2E_PROFILE=$(E2E_PROFILE) E2E_MANIFEST_DIR=$(E2E_MANIFEST_DIR) \
+		E2E_NAMESPACE=$(E2E_NAMESPACE) E2E_ENGINE_METRICS_PATH=$(E2E_ENGINE_METRICS_PATH) \
+		USE_KIND=$(E2E_USE_KIND) ./hack/test-e2e.sh
 
 ##@ Grafana
 

@@ -47,8 +47,8 @@ import (
 )
 
 const (
-	defaultNamespace = "default"
-	metricsPath      = "/metrics"
+	// exporterMetricsPath is where the exporter serves the contract metrics.
+	exporterMetricsPath = "/metrics"
 
 	// Covers pulling the images and loading the model.
 	servableTimeout = 15 * time.Minute
@@ -103,11 +103,14 @@ func loadManifestsFromDir(t *testing.T, dir string) []*unstructured.Unstructured
 	return objects
 }
 
-func envOr(name, fallback string) string {
-	if v := os.Getenv(name); v != "" {
-		return v
+// requireEnv returns the value of an environment variable the test cannot run without.
+func requireEnv(t *testing.T, name string) string {
+	t.Helper()
+	value := os.Getenv(name)
+	if value == "" {
+		t.Fatalf("%s is unset; run `make test-e2e`", name)
 	}
-	return fallback
+	return value
 }
 
 // cluster wraps the clients for the cluster hack/test-e2e.sh runs the test in.
@@ -145,7 +148,7 @@ func newCluster(t *testing.T) *cluster {
 		config:    config,
 		client:    clientset,
 		k8sClient: k8sClient,
-		namespace: envOr("E2E_NAMESPACE", defaultNamespace),
+		namespace: requireEnv(t, "E2E_NAMESPACE"),
 	}
 }
 
@@ -195,9 +198,10 @@ type endpointPorts struct {
 // endpoints addresses the ports of one engine's Service, reached with curl
 // from the client pod.
 type endpoints struct {
-	cluster *cluster
-	host    string // the Service's DNS name
-	ports   endpointPorts
+	cluster           *cluster
+	host              string // the Service's DNS name
+	ports             endpointPorts
+	engineMetricsPath string // where the engine serves its native metrics
 }
 
 // Names of the Service ports the test reaches. An engine that serves its
@@ -231,9 +235,10 @@ func (c *cluster) serviceEndpoints(t *testing.T, manifests []*unstructured.Unstr
 		}
 
 		return endpoints{
-			cluster: c,
-			host:    fmt.Sprintf("%s.%s.svc", obj.GetName(), c.namespace),
-			ports:   endpointPorts{inference: inference, engineMetrics: engineMetrics, exporterMetrics: exporterMetrics},
+			cluster:           c,
+			host:              fmt.Sprintf("%s.%s.svc", obj.GetName(), c.namespace),
+			ports:             endpointPorts{inference: inference, engineMetrics: engineMetrics, exporterMetrics: exporterMetrics},
+			engineMetricsPath: requireEnv(t, "E2E_ENGINE_METRICS_PATH"),
 		}
 	}
 	t.Fatal("the manifests hold no Service to reach the engine through")
@@ -304,10 +309,12 @@ func (e endpoints) inferenceURL(path string) string { return e.url(e.ports.infer
 // engineMetricsURL is where the engine serves its native metrics. The path is
 // E2E_ENGINE_METRICS_PATH, for an engine that does not serve them on /metrics.
 func (e endpoints) engineMetricsURL() string {
-	return e.url(e.ports.engineMetrics, envOr("E2E_ENGINE_METRICS_PATH", metricsPath))
+	return e.url(e.ports.engineMetrics, e.engineMetricsPath)
 }
 
-func (e endpoints) exporterMetricsURL() string { return e.url(e.ports.exporterMetrics, metricsPath) }
+func (e endpoints) exporterMetricsURL() string {
+	return e.url(e.ports.exporterMetrics, exporterMetricsPath)
+}
 
 // get returns the body of a GET request to the URL.
 func (e endpoints) get(ctx context.Context, url string) (string, error) {
