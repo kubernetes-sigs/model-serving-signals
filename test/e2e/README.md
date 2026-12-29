@@ -1,10 +1,10 @@
 # End-to-end tests
 
-CPU-only tests that verify the exporter against simulated inference engines. No GPU needed, so they run in presubmit CI.
+Tests that verify the exporter against inference engines. By default they are CPU-only and run against simulated engines, so they need no GPU and run in presubmit CI. The same tests can run against a real engine on an existing cluster.
 
 ## What is tested
 
-For each engine, the test sends inference requests, then checks that every
+Each run tests one engine: the test sends inference requests, then checks that every
 contract metric the exporter emits exactly matches the native metric it maps
 from, series by series:
 
@@ -14,63 +14,108 @@ mocker /metrics (native) --scrape--> profile mapping --> exporter /metrics (cont
 
 ## Setup
 
-One pod, built in Go by `mockerPod` in [`utils.go`](utils.go), serves every engine:
+A run is defined by two paths:
 
-| Container | Role | Port |
-| --- | --- | --- |
-| `frontend` | Dynamo OpenAI-compatible frontend (inference) | 8000 |
-| `engine` | [Dynamo mocker](https://docs.nvidia.com/dynamo/knowledge-base/concepts/simulation/kubernetes-mocker), emits engine-native metrics per `--engine-type` | 8081 |
-| `metrics-exporter` | exporter under test | 9464 |
+- `E2E_PROFILE`: the engine profile the exporter's output is checked against.
+- `E2E_MANIFEST_DIR`: a directory of manifests to deploy, the engine with the
+  exporter as a sidecar.
 
-## Running
+In CI, the mocker engines are deployed from their example manifests under
+[`config/manifests/mocker/`](../../config/manifests/mocker/), so the automated tests always verify the
+examples.  
+The only change the test makes is replacing the exporter
+image with the one under test, `E2E_METRICS_EXPORTER_IMAGE`.
+
+The directory must hold a Service with ports named `inference` and `contract`.
+The engine's native metrics are read from the port named `engine-metrics`, or
+from `inference` when the Service has no such port.
+
+## Running mocker in Kind
 
 ```sh
 make test-e2e
 ```
 
-Requires `docker`, `kind`, `kubectl`, `go`, and network access (Dynamo image,
-Hugging Face tokenizer). `hack/test-e2e.sh` creates a dedicated kind cluster and
-loads the images; the Go test deploys, checks and deletes the pod for each
-engine, reaching its ports through the API server's port-forward. The cluster is
-deleted at the end.
+runs by default the vLLM mocker. 
+To run another engine, pass its profile and manifests.  
+
+for running the e2e tests against sglang mocker:
+```sh
+E2E_PROFILE=config/profiles/sglang.yaml E2E_MANIFEST_DIR=config/manifests/mocker/sglang make test-e2e
+```
+for running the e2e tests against trt-llm mocker:
+```sh
+E2E_PROFILE=config/profiles/trt-llm.yaml E2E_MANIFEST_DIR=config/manifests/mocker/trt-llm make test-e2e
+``` 
+
+By default the test runs in a new kind cluster, which is
+deleted at the end.  
+Unless
+`E2E_METRICS_EXPORTER_IMAGE` is set, the exporter image is built from the
+working tree and loaded into the cluster.
 
 To rerun only the Go test against a kept cluster:
 
 ```sh
 E2E_KEEP_CLUSTER=true make test-e2e
-E2E_KUBE_CONTEXT=kind-model-serving-signals-e2e go test -v ./test/e2e/...
+E2E_KUBE_CONTEXT=kind-model-serving-signals-e2e \
+  E2E_PROFILE=$PWD/config/profiles/vllm.yaml \
+  E2E_MANIFEST_DIR=$PWD/config/manifests/mocker/vllm \
+  E2E_NAMESPACE=default \
+  E2E_ENGINE_METRICS_PATH=/metrics \
+  E2E_METRICS_EXPORTER_IMAGE=model-serving-signals/metrics-exporter:dev \
+  go test -v ./test/e2e/...
 ```
+
+## Running against an existing cluster
+
+With `E2E_USE_KIND=false` the same test runs against the current kubeconfig context, 
+for example to validate a real engine on a GPU cluster.  
+The cluster must be able to pull the exporter image, which is required.  
+
+- The namespace must exist before the run.
+- the tests delete the objects they created in it, not the namespace itself.
+
+The steps below show how to test real GPU model using vllm.
+
+### Steps
+
+1. Set the required namespace and `metrics-exporter` image:
+
+    ```sh
+    export NAMESPACE=model-serving-signals-e2e
+    export METRICS_EXPORTER_IMAGE=registry.k8s.io/model-serving-signals/metrics-exporter:v0.1.0
+    ```
+
+1. Create the namespace:
+    ```sh
+    kubectl create namespace ${NAMESPACE}
+    ```
+
+1. Run the e2e tests:
+    ```sh
+    E2E_NAMESPACE=${NAMESPACE} \
+    E2E_USE_KIND=false \
+    E2E_PROFILE=config/profiles/vllm.yaml \
+    E2E_MANIFEST_DIR=config/manifests/vllm \
+    E2E_METRICS_EXPORTER_IMAGE=${METRICS_EXPORTER_IMAGE} \
+    make test-e2e
+    ```
+1. Optionally delete the namespace:
+
+    ```sh
+    kubectl delete namespace ${NAMESPACE}
+    ```
+
+The table below shows all configuration options:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `E2E_ENGINES` | `vllm sglang trt-llm` | engines to test |
-| `E2E_KEEP_CLUSTER` | unset | keep the cluster after the run |
-| `E2E_KUBE_CONTEXT` | set by the harness | kube context the Go test uses; the test skips when unset |
-| `E2E_DYNAMO_IMAGE` | `defaultDynamoImage` in `utils.go` | Dynamo frontend and mocker image |
-| `E2E_EXPORTER_IMAGE` | `defaultExporterImage` in `utils.go` | exporter image under test |
-
-## Optional real-GPU validation
-
-A manual workflow validates the exporter against a real engine on a GPU cluster you provide. It is not a Prow job or a required PR check.
-
-```sh
-make test-e2e-gpu
-```
-
-`hack/test-e2e-gpu.sh` deploys the selected example from `config/manifests/`, replaces its exporter image, waits for the rollout, and runs `TestRealEngine`, which reuses the same comparison as the CPU suite. The namespace it creates is deleted on exit.
-
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `INFERENCE_ENGINE` | `vllm` | engine to validate: `vllm` |
-| `E2E_GPU_NAMESPACE` | `mss-gpu-e2e-<Unix timestamp>` | namespace to create; must not exist, deleted on exit |
-| `E2E_GPU_KUBE_CONTEXT` | current context | kube context to deploy into |
-| `E2E_GPU_EXPORTER_IMAGE` | staging `:main` image | exporter image the cluster can pull |
-| `E2E_GPU_READY_TIMEOUT` | 15m | `kubectl rollout status` timeout |
-
-## Adding an engine
-
-1. Add `config/profiles/<engine>.yaml`.
-2. Map it to the mocker's `--engine-type` in `mockerEngineTypes` in
-   `utils.go`.
-3. Add it to `defaultEngines` in `e2e_test.go`.
-4. For a real GPU example, add it under `config/manifests/<engine>/` and a case to `hack/test-e2e-gpu.sh` after verifying it on a real cluster.
+| `E2E_USE_KIND` | `true` | `true`: run in a new kind cluster. `false`: run against the current kubeconfig context |
+| `E2E_PROFILE` | `config/profiles/vllm.yaml` | engine profile to check the exporter against; a path relative to the repository root, or absolute path|
+| `E2E_MANIFEST_DIR` | `config/manifests/mocker/vllm` | directory of manifests to deploy; a path relative to the repository root, or absolute |
+| `E2E_METRICS_EXPORTER_IMAGE` | unset | exporter image under test, deployed instead of the image in the manifests. When set, it is used as is, without building, and the cluster pulls it. When unset, `metrics-exporter` image is built from the working tree and loaded into the cluster. Required with `E2E_USE_KIND=false` |
+| `E2E_ENGINE_METRICS_PATH` | `/metrics` | path the engine serves its native metrics on; for example `/prometheus/metrics` for a real TRT-LLM server |
+| `E2E_NAMESPACE` | `default` | namespace to deploy the client pod and the manifests into; it must already exist and is not deleted |
+| `E2E_KEEP_CLUSTER` | unset | keep the kind cluster after the run |
+| `E2E_KUBE_CONTEXT` | set by the automated scripts | kube context the Go test uses; the test skips when unset |
