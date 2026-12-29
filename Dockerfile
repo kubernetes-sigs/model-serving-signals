@@ -30,7 +30,7 @@ RUN go mod download
 
 COPY cmd/ cmd/
 COPY pkg/ pkg/
-COPY catalog/ catalog/
+COPY config/profiles/ config/profiles/
 COPY version/ version/
 
 RUN GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} \
@@ -39,7 +39,7 @@ RUN GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} \
 
 FROM ${BASE_IMAGE}
 COPY --from=builder /workspace/exporter /exporter
-COPY catalog/ /catalog/
+COPY config/profiles/ /config/profiles/
 USER 65532:65532
 
 EXPOSE 9464

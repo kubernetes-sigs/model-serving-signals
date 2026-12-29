@@ -14,12 +14,13 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package e2e verifies the metrics exporter end to end against simulated
-// inference engines. hack/test-e2e.sh creates a kind cluster and loads the
-// images; this test does the rest. For each engine in E2E_ENGINES it deploys the
-// Dynamo mocker + exporter pod, reaches it through the API server's port-forward,
-// drives inference load, and checks every contract signal against the native
-// metric that feeds it.
+// Package e2e verifies the metrics exporter end to end against simulated or
+// real inference engines. hack/test-e2e.sh selects the cluster, a new kind
+// cluster or the current kubeconfig context; this test does the rest. It
+// deploys the YAML files in E2E_MANIFEST_DIR (engine + exporter), reaches their
+// Service with curl from a client pod, drives inference load, and checks every
+// contract signal in the profile E2E_PROFILE against the native metric that
+// feeds it.
 //
 // The test controls timing: it first lets a batch of requests complete
 // (populating histograms), then holds one request in-flight so the running
@@ -27,20 +28,14 @@ limitations under the License.
 //
 // The test is engine-agnostic: the engine profile is the only source of truth
 // for which native metric maps to which contract signal, so adding an engine
-// means adding a profile, not changing this code.
+// means adding a profile and a manifest directory, not changing this code.
 package e2e
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"os"
-	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -51,86 +46,66 @@ import (
 	"github.com/prometheus/prometheus/model/labels"
 	"github.com/prometheus/prometheus/promql/parser"
 	"github.com/stretchr/testify/assert"
+	"k8s.io/apimachinery/pkg/util/wait"
 
 	"sigs.k8s.io/model-serving-signals/pkg/contract"
 	"sigs.k8s.io/model-serving-signals/pkg/profile"
-	"sigs.k8s.io/model-serving-signals/pkg/translator"
 )
 
 const (
-	// go test runs in the package directory.
-	profilesDir    = "../../catalog/profiles"
-	defaultEngines = "vllm sglang trt-llm"
-	warmupCount    = 5
-	scrapeTimeout  = 5 * time.Second
+	// curlClientDir holds the curl client pod the test sends its requests from.
+	curlClientDir = "../testdata"
+	warmupCount   = 5
+	scrapeTimeout = 5 * time.Second
+	// A real engine lists its model before it can serve it.
+	inferenceTimeout = 10 * time.Minute
 )
 
-// TestExporterMatchesEngine runs the check once per engine. Engines run one at
-// a time because they share the pod name and the cluster.
+// TestExporterMatchesEngine deploys the manifests in E2E_MANIFEST_DIR, checks
+// the exporter against the engine profile in E2E_PROFILE, and deletes them.
+// Both are paths, absolute or relative to this package's directory.
 func TestExporterMatchesEngine(t *testing.T) {
 	c := newCluster(t)
-	engines := os.Getenv("E2E_ENGINES")
-	if engines == "" {
-		engines = defaultEngines
-	}
-	for _, engine := range strings.Fields(engines) {
-		t.Run(engine, func(t *testing.T) {
-			prof, err := profile.New(filepath.Join(profilesDir, engine+".yaml"))
-			if err != nil {
-				t.Fatalf("load profile: %v", err)
-			}
-			pod := mockerPod(t, engine)
-			c.deploy(t, pod)
-
-			ep := c.endpoints(t, pod.Name)
-			waitServable(t, ep, mockerModel)
-			checkExporter(t, prof, ep, mockerModel)
-		})
-	}
-}
-
-func TestRealEngine(t *testing.T) {
-	engine := os.Getenv("E2E_REAL_ENGINE")
-	if engine == "" {
-		t.Skip("E2E_REAL_ENGINE is unset; run `make test-e2e-gpu`")
-	}
-	pod := os.Getenv("E2E_REAL_POD")
-	if pod == "" {
-		t.Fatal("E2E_REAL_POD is unset; the harness must pass the deployed pod name")
-	}
-	model := os.Getenv("E2E_REAL_MODEL")
-	if model == "" {
-		t.Fatal("E2E_REAL_MODEL is unset; the harness must pass the served model name")
-	}
-
-	c := newCluster(t) // skips unless E2E_KUBE_CONTEXT is set
-	prof, err := profile.New(filepath.Join(profilesDir, engine+".yaml"))
+	p, err := profile.New(requireEnv(t, "E2E_PROFILE"))
 	if err != nil {
-		t.Fatalf("load profile for %q: %v", engine, err)
+		t.Fatalf("load profile: %v", err)
 	}
-	ep := c.endpointsWithPorts(t, pod, endpointPorts{
-		inference:     envPort(t, "E2E_REAL_INFERENCE_PORT", 8000),
-		engineMetrics: envPort(t, "E2E_REAL_ENGINE_METRICS_PORT", 8000),
-		exporter:      envPort(t, "E2E_REAL_EXPORTER_PORT", 9464),
-	})
+	manifests := loadManifestsFromDir(t, requireEnv(t, "E2E_MANIFEST_DIR"))
+	curlManifests := loadManifestsFromDir(t, curlClientDir)
+	t.Cleanup(func() { c.cleanup(t, curlManifests) })
+	c.deploy(t, curlManifests)
 
-	waitServable(t, ep, model)
-	waitForInference(t, ep, model, 5*time.Minute)
-	checkExporter(t, prof, ep, model)
+	t.Cleanup(func() { c.cleanup(t, manifests) })
+	c.deploy(t, manifests)
+
+	ep := c.serviceEndpoints(t, manifests)
+	model := waitForModel(t, ep)
+	waitForInference(t, ep, model, inferenceTimeout)
+	checkExporter(t, p, ep, model)
 }
 
-// envPort reads a TCP port from the environment, falling back to the default.
-func envPort(t *testing.T, name string, fallback int32) int32 {
+// waitForInference polls until a completion request succeeds.
+func waitForInference(t *testing.T, ep endpoints, model string, timeout time.Duration) {
 	t.Helper()
-	value := os.Getenv(name)
-	if value == "" {
-		return fallback
+	var lastErr error
+	err := wait.PollUntilContextTimeout(t.Context(), time.Second, timeout, true, func(ctx context.Context) (bool, error) {
+		lastErr = infer(ctx, ep, model, 1)
+		return lastErr == nil, nil
+	})
+	if err != nil {
+		t.Fatalf("model '%s' did not complete inference within '%s'; last attempt error: %v", model, timeout, lastErr)
 	}
-	port, err := strconv.Atoi(value)
-	if err != nil || port < 1 || port > 65535 {
-		t.Fatalf("invalid %s %q: must be a TCP port", name, value)
-	}
-	return int32(port)
+}
+
+// infer sends a single chat completion request to the frontend.
+func infer(ctx context.Context, ep endpoints, model string, maxTokens int) error {
+	body, _ := json.Marshal(map[string]any{
+		"model":      model,
+		"messages":   []map[string]string{{"role": "user", "content": "hello"}},
+		"max_tokens": maxTokens,
+	})
+	_, err := ep.cluster.curl(ctx, ep.inferenceURL("/v1/chat/completions"), body)
+	return err
 }
 
 // checkExporter proves the full scrape -> map -> emit path: for every signal
@@ -138,16 +113,9 @@ func envPort(t *testing.T, name string, fallback int32) int32 {
 // engine's native metric that feeds it, including its label set.
 func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model string) {
 	t.Helper()
-	if len(prof.Signals) == 0 {
-		t.Fatal("profile declares no signals")
-	}
-	engineScraper := translator.NewHTTPScraperWithClient(ep.client, ep.host, int(ep.ports.engineMetrics), metricsPath)
-	exporterScraper := translator.NewHTTPScraperWithClient(ep.client, ep.host, int(ep.ports.exporter), metricsPath)
-	completionsURL := ep.inferenceURL("/v1/completions")
-
 	// Phase 1: let a batch of requests complete so histograms are populated.
-	for i := 0; i < warmupCount; i++ {
-		if err := infer(t.Context(), ep.client, completionsURL, model, 16); err != nil {
+	for range warmupCount {
+		if err := infer(t.Context(), ep, model, 16); err != nil {
 			t.Fatalf("warmup inference request: %v", err)
 		}
 	}
@@ -161,23 +129,23 @@ func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model stri
 	go func() {
 		defer wg.Done()
 		// The mocker's slowed decode keeps this request running long enough to observe.
-		_ = infer(inflightCtx, ep.client, completionsURL, model, 256)
+		_ = infer(inflightCtx, ep, model, 256)
 	}()
 
 	const runningSignal = "gen_ai.server.request.running"
 	runningNative, ok := prof.Signals[runningSignal]
 	if !ok {
-		t.Fatalf("profile does not map %q; cannot gate on in-flight requests", runningSignal)
+		t.Fatalf("profile does not map '%s'; cannot gate on in-flight requests", runningSignal)
 	}
-	waitForRunning(t, engineScraper, parseSelector(t, runningNative), scrapeTimeout)
+	waitForRunning(t, ep, parseSelector(t, runningNative), scrapeTimeout)
 
 	ctx, cancel := context.WithTimeout(t.Context(), scrapeTimeout)
 	defer cancel()
-	native, err := engineScraper.Scrape(ctx)
+	native, err := ep.scrape(ctx, ep.engineMetricsURL())
 	if err != nil {
 		t.Fatalf("scrape engine: %v", err)
 	}
-	emitted, err := exporterScraper.Scrape(ctx)
+	emitted, err := ep.scrape(ctx, ep.exporterMetricsURL())
 	if err != nil {
 		t.Fatalf("scrape exporter: %v", err)
 	}
@@ -185,7 +153,7 @@ func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model stri
 	for signalName, mapping := range prof.Signals {
 		signal, ok := contract.Signals[signalName]
 		if !ok {
-			t.Errorf("profile maps %q which is not a contract signal", signalName)
+			t.Errorf("profile maps '%s' which is not a contract signal", signalName)
 			continue
 		}
 		contractName := signal.PrometheusName
@@ -193,11 +161,11 @@ func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model stri
 		t.Run(signalName, func(t *testing.T) {
 			nativeFam, ok := selectNative(native, parseSelector(t, mapping))
 			if !ok {
-				t.Fatalf("engine emitted no series matching %q (did the inference requests reach it?)", mapping)
+				t.Fatalf("engine emitted no series matching '%s' (did the inference requests reach it?)", mapping)
 			}
 			contractFam, ok := emitted[contractName]
 			if !ok {
-				t.Fatalf("exporter did not emit contract metric %q", contractName)
+				t.Fatalf("exporter did not emit contract metric '%s'", contractName)
 			}
 			compareFamilies(t, signal, nativeFam, contractFam)
 		})
@@ -206,12 +174,12 @@ func checkExporter(t *testing.T, prof *profile.Profile, ep endpoints, model stri
 
 // waitForRunning polls the engine until the series the running mapping selects sum to > 0, so the
 // in-flight request is actually observable before the test scrapes.
-func waitForRunning(t *testing.T, scraper translator.Scraper, selector *parser.VectorSelector, timeout time.Duration) {
+func waitForRunning(t *testing.T, ep endpoints, selector *parser.VectorSelector, timeout time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		families, err := scraper.Scrape(ctx)
+		families, err := ep.scrape(ctx, ep.engineMetricsURL())
 		cancel()
 		if err == nil {
 			if fam, ok := selectNative(families, selector); ok && gaugeTotal(fam) > 0 {
@@ -220,7 +188,7 @@ func waitForRunning(t *testing.T, scraper translator.Scraper, selector *parser.V
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	t.Fatalf("timed out waiting for %q > 0; no request stayed in-flight", selector)
+	t.Fatalf("timed out waiting for '%q' > 0; no request stayed in-flight", selector)
 }
 
 // parseSelector parses a profile mapping as the instant-vector selector the translator accepts.
@@ -228,11 +196,11 @@ func parseSelector(t *testing.T, mapping string) *parser.VectorSelector {
 	t.Helper()
 	expr, err := parser.NewParser(parser.Options{}).ParseExpr(mapping)
 	if err != nil {
-		t.Fatalf("parse mapping %q: %v", mapping, err)
+		t.Fatalf("parse mapping '%s': %v", mapping, err)
 	}
 	selector, ok := expr.(*parser.VectorSelector)
 	if !ok {
-		t.Fatalf("mapping %q is not an instant-vector selector", mapping)
+		t.Fatalf("mapping '%s' is not an instant-vector selector", mapping)
 	}
 	return selector
 }
@@ -270,134 +238,6 @@ func matchesAll(matchers []*labels.Matcher, ls map[string]string) bool {
 		}
 	}
 	return true
-}
-
-// infer sends a single completion request to the frontend.
-func infer(ctx context.Context, client *http.Client, completionsURL, model string, maxTokens int) error {
-	body, _ := json.Marshal(map[string]any{
-		"model":      model,
-		"prompt":     "hello",
-		"max_tokens": maxTokens,
-	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, completionsURL, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("unexpected status %s from %s", resp.Status, completionsURL)
-	}
-	return nil
-}
-
-const (
-	inferenceAttemptTimeout = 30 * time.Second
-	inferenceRetryInterval  = time.Second
-	inferenceResponseLimit  = 1 << 20
-)
-
-func waitForInference(t *testing.T, ep endpoints, model string, timeout time.Duration) {
-	t.Helper()
-
-	ctx, cancel := context.WithTimeout(t.Context(), timeout)
-	defer cancel()
-
-	var lastDetail string
-	for {
-		attemptCtx, cancelAttempt := context.WithTimeout(ctx, inferenceAttemptTimeout)
-		ready, detail, err := inferenceReadyAttempt(attemptCtx, ep, model)
-		cancelAttempt()
-
-		if err != nil {
-			t.Fatalf("inference readiness probe failed: %v", err)
-		}
-		if ready {
-			return
-		}
-		lastDetail = detail
-
-		timer := time.NewTimer(inferenceRetryInterval)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			t.Fatalf(
-				"model %q did not complete inference within %s; last attempt: %s",
-				model,
-				timeout,
-				lastDetail,
-			)
-		case <-timer.C:
-		}
-	}
-}
-
-func inferenceReadyAttempt(
-	ctx context.Context,
-	ep endpoints,
-	model string,
-) (ready bool, retryDetail string, err error) {
-	requestBody, err := json.Marshal(map[string]any{
-		"model":      model,
-		"prompt":     "readiness probe",
-		"max_tokens": 1,
-	})
-	if err != nil {
-		return false, "", fmt.Errorf("marshal inference probe: %w", err)
-	}
-
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodPost,
-		ep.inferenceURL("/v1/completions"),
-		bytes.NewReader(requestBody),
-	)
-	if err != nil {
-		return false, "", fmt.Errorf("create inference probe: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := ep.client.Do(req)
-	if err != nil {
-		// During startup, the endpoint may not yet accept connections.
-		return false, err.Error(), nil
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	responseBody, err := io.ReadAll(io.LimitReader(resp.Body, inferenceResponseLimit))
-	if err != nil {
-		return false, err.Error(), nil
-	}
-
-	detail := strings.TrimSpace(string(responseBody))
-	if len(detail) > 512 {
-		detail = detail[:512]
-	}
-
-	if resp.StatusCode >= http.StatusInternalServerError {
-		return false, fmt.Sprintf("HTTP %s: %s", resp.Status, detail), nil
-	}
-	if resp.StatusCode != http.StatusOK {
-		return false, "", fmt.Errorf("inference probe returned HTTP %s: %s", resp.Status, detail)
-	}
-
-	var result struct {
-		Choices []struct {
-			FinishReason *string `json:"finish_reason"`
-		} `json:"choices"`
-	}
-	if err := json.Unmarshal(responseBody, &result); err != nil {
-		return false, "", fmt.Errorf("decode inference response: %w", err)
-	}
-	if len(result.Choices) == 0 || result.Choices[0].FinishReason == nil {
-		return false, "", fmt.Errorf("HTTP 200 response had no completed choice: %s", detail)
-	}
-
-	return true, "", nil
 }
 
 // compareFamilies asserts the emitted contract family carries exactly the

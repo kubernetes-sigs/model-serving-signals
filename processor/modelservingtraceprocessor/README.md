@@ -3,7 +3,7 @@
 `modelservingtrace` is an experimental, traces-only OpenTelemetry Collector
 processor for the [inference request trace proposal](https://github.com/kubernetes-sigs/model-serving-signals/pull/120).
 It consumes native OTLP data from unmodified vLLM and SGLang servers.
-See the [Collector Builder example](../../examples/tracing/) to run it.
+See the [Collector Builder example](../../config/tracing/) to run it.
 
 ## Configuration
 

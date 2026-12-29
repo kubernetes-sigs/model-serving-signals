@@ -56,7 +56,7 @@ exporters:
 ### Run the Collector in a Linux container
 
 For a local Docker host, you can build the same Collector for Linux and bind
-the OTLP port to localhost. Run these commands from `examples/tracing`.
+the OTLP port to localhost. Run these commands from `config/tracing`.
 
 ```sh
 go run go.opentelemetry.io/collector/cmd/builder@v0.167.0 --config builder.yaml --skip-compilation

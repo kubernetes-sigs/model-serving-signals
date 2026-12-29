@@ -71,20 +71,20 @@ func (r *Runner) Run(ctx context.Context) error {
 	setupLog.Info("metrics-exporter build", "commit-sha", version.CommitSHA, "build-ref", version.BuildRef)
 
 	if err := opts.Complete(); err != nil {
-		setupLog.Error(err, "Failed to complete options")
+		setupLog.Error(err, "failed to complete options")
 		return err
 	}
 	if err := opts.Validate(); err != nil {
-		setupLog.Error(err, "Failed to validate options")
+		setupLog.Error(err, "failed to validate options")
 		return err
 	}
 
 	engineProfile, err := profile.New(opts.ProfilePath)
 	if err != nil {
-		setupLog.Error(err, "Failed to load engine profile")
+		setupLog.Error(err, "failed to load engine profile")
 		return err
 	}
-	setupLog.Info("Loaded engine profile", "engine", engineProfile.Name, "signals-count", len(engineProfile.Signals))
+	setupLog.Info("loaded engine profile", "engine", engineProfile.Name, "signals-count", len(engineProfile.Signals))
 
 	ctx = log.IntoContext(ctx, ctrl.Log.WithName("metrics-exporter"))
 
@@ -93,13 +93,13 @@ func (r *Runner) Run(ctx context.Context) error {
 		translator.WithLogger(ctrl.Log.WithName("translator")),
 	)
 	if err != nil {
-		setupLog.Error(err, "Failed to build contract collector")
+		setupLog.Error(err, "failed to build contract collector")
 		return err
 	}
 
 	registry := prometheus.NewRegistry()
 	if err := registry.Register(collector); err != nil {
-		setupLog.Error(err, "Failed to register contract collector")
+		setupLog.Error(err, "failed to register contract collector")
 		return err
 	}
 

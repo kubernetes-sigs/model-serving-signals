@@ -128,7 +128,7 @@ func TestCollectLogsEmptyMapping(t *testing.T) {
 // With priority scheduling, SGLang emits each request gauge once under priority="" (the total) and once per priority value.
 // Only the total must reach the contract signals, or summing them counts every request twice.
 func TestCollectSGLangPriorityRequestGauges(t *testing.T) {
-	prof, err := profile.New("../../catalog/profiles/sglang.yaml")
+	prof, err := profile.New("../../config/profiles/sglang.yaml")
 	require.NoError(t, err)
 	tests := []struct{ name, exposition, want string }{
 		{

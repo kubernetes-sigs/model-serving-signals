@@ -1,6 +1,6 @@
 dist:
   name: mss-collector
-  module: sigs.k8s.io/model-serving-signals/examples/tracing/collector
+  module: sigs.k8s.io/model-serving-signals/config/tracing/collector
   output_path: ./bin
 
 receivers:

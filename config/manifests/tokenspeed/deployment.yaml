@@ -23,7 +23,7 @@ spec:
         - name: model-cache
           emptyDir: {}
       containers:
-        - name: tokenspeed
+        - name: engine
           # Official nightly-621b53 image, pinned to its linux/amd64 manifest.
           image: lightseekorg/tokenspeed@sha256:f9299c4efe88f79c1da9e6d73227fdbbb38d1fa25e1ffab49b3e59eeeb9ee46a
           command: ["tokenspeed", "serve"]
@@ -64,7 +64,7 @@ spec:
         - name: metrics-exporter
           image: us-central1-docker.pkg.dev/k8s-staging-images/model-serving-signals/metrics-exporter:main
           args:
-            - --profile=/catalog/profiles/tokenspeed.yaml
+            - --profile=/config/profiles/tokenspeed.yaml
             - --engine-host=127.0.0.1
             - --engine-metrics-port=8001
             - --exporter-metrics-port=9464

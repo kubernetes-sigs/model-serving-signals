@@ -9,7 +9,7 @@ Adding a signal touches the following places:
 | Step | Where | When |
 |------|-------|------|
 | 1. Declare the signal | `pkg/contract/signals.go` | Always |
-| 2. Map it in each engine profile | `catalog/profiles/<engine>.yaml` | Always, for every engine that provides it |
+| 2. Map it in each engine profile | `config/profiles/<engine>.yaml` | Always, for every engine that provides it |
 | 3. Add a converter | `pkg/translator/translator.go` | Only if the signal uses an instrument type the translator does not re-emit yet |
 | 4. Update the contract documentation | [Model server contract](../overview/contract/index.md) | Always |
 | 5. Add it to the Grafana dashboard | [Adding a signal to the dashboard](https://github.com/kubernetes-sigs/model-serving-signals/tree/main/grafana#adding-a-signal-to-the-dashboard) | Always |
@@ -56,7 +56,7 @@ unit becomes a suffix, counters get `_total`), so the test documents what consum
 
 ## 2. Map the signal in the engine profiles
 
-Each engine profile in [`catalog/profiles/`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/catalog/profiles/) maps contract signals to PromQL instant-vector selectors over the current scrape.
+Each engine profile in [`config/profiles/`](https://github.com/kubernetes-sigs/model-serving-signals/blob/main/config/profiles/) maps contract signals to PromQL instant-vector selectors over the current scrape.
 A bare metric name selects the whole family. Add label matchers to export a subset of its samples.
 Histogram selectors preserve buckets, count and sum.
 
@@ -117,7 +117,7 @@ to add the panel, render the dashboard and update the dashboard guide.
 
 - [ ] Signal declared in `pkg/contract/signals.go` `init()` via `mustRegister(newSignalFromGenAiInstrument(...))` or `mustRegister(newSignal(...))` with a stability level
 - [ ] `TestPrometheusName` covers the new Prometheus name
-- [ ] Mapped in every `catalog/profiles/*.yaml` whose engine provides it
+- [ ] Mapped in every `config/profiles/*.yaml` whose engine provides it
 - [ ] The translator re-emits the signal's instrument type, or a new converter was added with a test
 - [ ] `make test-e2e` passes and the signal appears as a subtest
 - [ ] Contract table in the [Model server contract](../overview/contract/index.md) updated with the signal, and [Engine mappings](../overview/contract/engine-mappings.md) updated with its native metric names
