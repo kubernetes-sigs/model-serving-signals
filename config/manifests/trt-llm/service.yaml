@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: trt-llm-qwen2-5-0-5b-signals
+  labels:
+    app: trt-llm-qwen2-5-0-5b
+spec:
+  selector:
+    app: trt-llm-qwen2-5-0-5b
+  ports:
+    - name: inference
+      port: 8000
+      targetPort: inference
+    - name: contract
+      port: 9464
+      targetPort: contract
