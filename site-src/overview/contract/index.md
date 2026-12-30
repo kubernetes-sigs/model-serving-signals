@@ -24,3 +24,4 @@ Each signal's description starts with its stability level, e.g. `[ALPHA] Number 
 | `gen_ai.server.kv_cache.utilization` | Alpha | Gauge | `1` (ratio) | Fraction of the device KV cache in use by requests, from 0 to 1. Engines may count in fixed-size blocks or tokens; a partly filled block counts as used. Cached entries that can be evicted count as free. When an engine reports several series (for example per KV pool or data-parallel rank), combine them with max, not sum. |
 
 For seeing the mapping between an engine native metrics names and the model-server contract, visit the [Engine mappings](engine-mappings.md) page.
+For what each instance reports when prefill and decode run apart, see [Prefill/decode disaggregation](disaggregated-serving.md).

@@ -48,6 +48,7 @@ nav:
     - Model Server Contract:
       - overview/contract/index.md
       - Engine Mappings: overview/contract/engine-mappings.md
+      - Prefill/Decode Disaggregation: overview/contract/disaggregated-serving.md
   - Guides:
     - Getting Started: guides/getting-started.md
   - Integrations:
