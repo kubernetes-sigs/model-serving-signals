@@ -25,6 +25,20 @@ Scraping the exporter on `:9464` returns the contract signals (`gen_ai_server_*`
 
 The example points at the staging image `us-central1-docker.pkg.dev/k8s-staging-images/model-serving-signals/metrics-exporter:main`, which tracks the main branch. On release this is swapped for the formal `registry.k8s.io` tag.
 
+## SGLang + exporter sidecar
+
+[`sglang/`](sglang/) is the same setup with an SGLang server, using the bundled SGLang profile (`/config/profiles/sglang.yaml`):
+
+```shell
+kubectl apply -f sglang/
+```
+
+It differs from the vLLM example in two ways:
+
+- SGLang serves `/metrics` only when started with `--enable-metrics`.
+- `SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION=false` makes [`/health`](https://docs.sglang.io/docs/basic_usage/native_api#health-check)
+  return without generating a token. Otherwise it takes at least 1s, which exceeds the default readiness probe timeout.
+
 ## TRT-LLM
 
 The vLLM example above also works for TRT-LLM (`trtllm-serve`) with these changes:
