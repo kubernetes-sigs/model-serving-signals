@@ -159,7 +159,7 @@ Choose an option below:
     3. Wait for the pod to be ready:
 
         ```bash
-        kubectl wait --for=condition=Ready pod -l app=trt-llm-qwen2-5-0-5b --timeout=600s
+        kubectl wait --for=condition=Ready pod -l app=trt-llm-qwen2-5-0-5b --timeout=1200s
         ```
 
     4. Port-forward the service endpoints (`:8000` for inference, `:9464` for contract metrics):
