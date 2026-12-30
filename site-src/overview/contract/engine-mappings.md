@@ -47,7 +47,7 @@ autoscaling and dashboards work only with the contract metrics and do not depend
     | `gen_ai.server.request.running` | `trtllm_num_requests_running` |
     | `gen_ai.server.kv_cache.utilization` | `trtllm_kv_cache_utilization` |
 
-    TRT-LLM emits `trtllm_kv_cache_utilization` only when `enable_iter_perf_stats: true` is set in the `trtllm-serve --config` file (default false). Without it the exporter has no native metric to translate and the signal is missing.
+    TRT-LLM emits `trtllm_num_requests_waiting`, `trtllm_num_requests_running`, and `trtllm_kv_cache_utilization` only when `enable_iter_perf_stats: true` is set in the `trtllm-serve --config` file (default false). Without it the exporter has no native metrics to translate and these signals are missing.
 
 === "TokenSpeed"
 

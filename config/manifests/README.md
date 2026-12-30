@@ -39,16 +39,26 @@ It differs from the vLLM example in two ways:
 - `SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION=false` makes [`/health`](https://docs.sglang.io/docs/basic_usage/native_api#health-check)
   return without generating a token. Otherwise it takes at least 1s, which exceeds the default readiness probe timeout.
 
-## TRT-LLM
+## TRT-LLM + exporter sidecar
 
-The vLLM example above also works for TRT-LLM (`trtllm-serve`) with these changes:
+[`trt-llm/`](trt-llm/) is the same setup with a TRT-LLM server (`trtllm-serve`), using the bundled TRT-LLM profile (`/config/profiles/trt-llm.yaml`):
+
+```shell
+kubectl apply -f trt-llm/
+```
+
+It differs from the vLLM example in these ways:
 
 - `trtllm-serve` answers `/metrics` with JSON iteration stats, not Prometheus text, so the exporter cannot parse it.
-- Prometheus metrics are served at `/prometheus/metrics`, and only when `return_perf_metrics: true` is set in the
-  `trtllm-serve --config` file.
-- Set `enable_iter_perf_stats: true` in the same file as well, or `trtllm-serve` does not emit
-  `trtllm_kv_cache_utilization` and the exporter skips `gen_ai.server.kv_cache.utilization`.
-- Run the exporter with `--profile=/config/profiles/trt-llm.yaml` and `--engine-metrics-path=/prometheus/metrics`.
+  The exporter runs with `--engine-metrics-path=/prometheus/metrics` instead.
+- `trtllm-serve` reads its `--config` file from a ConfigMap, which sets:
+    - `return_perf_metrics: true`, or `trtllm-serve` does not serve `/prometheus/metrics`.
+    - `enable_iter_perf_stats: true`, or `trtllm-serve` does not emit the gauges behind `gen_ai.server.request.running`,
+      `gen_ai.server.request.queued`, and `gen_ai.server.kv_cache.utilization`, and the exporter skips them.
+
+Known limitation in TRT-LLM 1.3.0: `gen_ai.server.request.queued` can stay at 0 while requests wait for a batch slot,
+because TRT-LLM does not count its internal waiting queue.
+[NVIDIA/TensorRT-LLM#22031](https://github.com/NVIDIA/TensorRT-LLM/pull/22031) changes this for 1.4.0.
 
 ## Mocker (CPU only)
 
