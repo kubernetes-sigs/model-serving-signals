@@ -1,0 +1,19 @@
+# Configuration for the TRT-LLM server in deployment.yaml. The Deployment mounts
+# it as a file and passes it to trtllm-serve with --config.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trt-llm-qwen2-5-0-5b-config
+  labels:
+    app: trt-llm-qwen2-5-0-5b
+data:
+  config.yaml: |
+    max_batch_size: 8
+    max_num_tokens: 2048
+    max_seq_len: 4096
+    kv_cache_config:
+      free_gpu_memory_fraction: 0.8
+    # Serves Prometheus metrics on /prometheus/metrics.
+    return_perf_metrics: true
+    # Emits the running, queued, and KV cache utilization gauges.
+    enable_iter_perf_stats: true
