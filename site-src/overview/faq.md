@@ -17,8 +17,7 @@ Conformance is defined on a pod, not on an engine or a consumer. A model server 
 The conformance suite drives load and verifies the reported values, not only the presence of a metric name.
 
 ## Do I need to modify the vanilla model server to conform?
-No. Unmodified model servers conform through a lightweight metrics-exporter container that runs in the same Pod.  
-It reads the engine's own metrics and serves them under the contract names.
+No. Unmodified model servers conform through a lightweight metrics-exporter container that runs in the same Pod. It reads the engine's own metrics and serves them under the contract names.
 
 ## Is the metrics-exporter permanent?
 No. The metrics-exporter exists because engines do not emit the contract signals natively yet. 
@@ -28,7 +27,7 @@ As an engine adopts the contract, its Pods drop the metrics-exporter and nothing
 The [Engine Mappings](contract/engine-mappings.md) is updated, and consumers keep reading the same contract names.
 
 ## How does this relate to the OpenTelemetry GenAI semantic conventions?
-OpenTelemetry GenAI SIG is one of the project sponsors.  
+OpenTelemetry [GenAI SIG](https://github.com/open-telemetry/community/blob/main/projects/gen-ai.md) is one of the project sponsors.  
 Where the OpenTelemetry GenAI semantic conventions already define a metric, the contract adopts it verbatim. 
 Where they do not, the contract follows the same naming conventions, and the new signals are worked on together with the OpenTelemetry GenAI SIG.
 

@@ -54,3 +54,8 @@ img.center {
 .md-typeset table:not([class]) td:first-child code {
     white-space: nowrap;
 }
+
+/* Keep the hidden permalink icon from wrapping onto its own line after a heading that fills the column */
+.md-typeset .headerlink {
+    position: absolute;
+}
