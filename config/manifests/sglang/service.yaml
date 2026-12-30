@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: sglang-qwen2-5-0-5b-signals
+  labels:
+    app: sglang-qwen2-5-0-5b
+spec:
+  selector:
+    app: sglang-qwen2-5-0-5b
+  ports:
+    - name: inference
+      port: 8000
+      targetPort: inference
+    - name: contract
+      port: 9464
+      targetPort: contract

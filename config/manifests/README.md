@@ -11,7 +11,7 @@ Working examples of a model server running alongside the model-serving-signals m
 
 ### Running
 
-```sh
+```shell
 kubectl apply -f vllm/
 ```
 
@@ -25,11 +25,25 @@ Scraping the exporter on `:9464` returns the contract signals (`gen_ai_server_*`
 
 The example points at the staging image `us-central1-docker.pkg.dev/k8s-staging-images/model-serving-signals/metrics-exporter:main`, which tracks the main branch. On release this is swapped for the formal `registry.k8s.io` tag.
 
-## vLLM-Omni
+## SGLang + exporter sidecar
+
+[`sglang/`](sglang/) is the same setup with an SGLang server, using the bundled SGLang profile (`/config/profiles/sglang.yaml`):
+
+```shell
+kubectl apply -f sglang/
+```
+
+It differs from the vLLM example in two ways:
+
+- SGLang serves `/metrics` only when started with `--enable-metrics`.
+- `SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION=false` makes [`/health`](https://docs.sglang.io/docs/basic_usage/native_api#health-check)
+  return without generating a token. Otherwise it takes at least 1s, which exceeds the default readiness probe timeout.
+
+## vLLM-Omni + exporter sidecar
 
 [`vllm-omni/`](vllm-omni/) is the same setup with an image model. vLLM-Omni fills its metrics only with `--log-stats`, and the exporter runs with `--profile=/config/profiles/vllm-omni.yaml`.
 
-```sh
+```shell
 kubectl apply -f vllm-omni/
 ```
 
@@ -55,6 +69,6 @@ that fakes inference engine and emits the engine's native metrics, and the metri
 | SGLang       | [`mocker/sglang/`](mocker/sglang/)   |
 | TRT-LLM      | [`mocker/trt-llm/`](mocker/trt-llm/) |
 
-```sh
+```shell
 kubectl apply -f mocker/vllm/
 ```

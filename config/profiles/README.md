@@ -38,7 +38,7 @@ signals:
 Pass the profile to the metrics-exporter with `--profile` cmd-line arg.
 The image ships this directory at `/config/profiles`:
 
-```sh
+```shell
 --profile=/config/profiles/vllm.yaml
 ```
 
