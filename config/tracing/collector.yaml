@@ -1,4 +1,4 @@
-# Development example. Use a private endpoint and synthetic requests.
+# Local demo only. The connection to Jaeger uses plaintext OTLP.
 receivers:
   otlp:
     protocols:
@@ -25,13 +25,14 @@ processors:
         model: trace-demo
 
 exporters:
-  file:
-    path: ${env:MSS_OUTPUT:-/tmp/mss-traces.jsonl}
-    format: json
+  otlp_grpc/jaeger:
+    endpoint: ${env:JAEGER_OTLP_ENDPOINT:-127.0.0.1:14317}
+    tls:
+      insecure: true
 
 service:
   pipelines:
     traces:
       receivers: [otlp]
       processors: [groupbytrace, modelservingtrace]
-      exporters: [file]
+      exporters: [otlp_grpc/jaeger]

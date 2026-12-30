@@ -1,11 +1,11 @@
 # Inference request traces
 
-Build a Collector with the [model serving trace processor](../../processor/modelservingtraceprocessor/)
-and send it the native OTLP traces of a vLLM or SGLang server. The processor
-is a separate Go module and can also be added to an existing Collector distribution.
+Send native traces from vLLM or SGLang to an OpenTelemetry Collector and view
+the normalized phases in Jaeger. The Collector runs the
+[model serving trace processor](../../processor/modelservingtraceprocessor/).
 
 The sample configuration assumes `role: unified` for both engines and produces
-the same phase names. Filter on `gen_ai.inference.phase` to see this view.
+the same phase names. The `gen_ai.inference.phase` attribute identifies each phase.
 A one-token response omits `inference.decode`.
 
 ```text
@@ -25,55 +25,60 @@ The processor passes through the resources and native spans unchanged.
 Leaving `role: unified` on unlabeled instances can cause a single request
 to be counted twice.
 
-## Build and run
+## Start Jaeger
 
-From this directory, with the Go version in the [processor module](../../processor/modelservingtraceprocessor/go.mod)
-or newer, run the following commands.
-
-```sh
-go run go.opentelemetry.io/collector/cmd/builder@v0.167.0 --config builder.yaml
-./bin/mss-collector validate --config collector.yaml
-./bin/mss-collector --config collector.yaml
-```
-
-[collector.yaml](collector.yaml) listens for OTLP/gRPC on `127.0.0.1:4317` and
-writes OTLP JSON lines to `/tmp/mss-traces.jsonl`. Use `MSS_LISTEN` and `MSS_OUTPUT`
-to change those defaults. Use a private endpoint and synthetic requests. The file
-contains all native attributes and is truncated on startup.
-
-For a Kubernetes sidecar, keep the loopback receiver and mount your Collector
-configuration in the model server Pod. The [build](builder.yaml) includes the
-`otlp_grpc` exporter. To forward traces, set `service.pipelines.traces.exporters`
-to `[otlp_grpc/upstream]`, configure TLS and authentication for your destination
-and replace the file exporter with your upstream configuration.
-
-```yaml
-exporters:
-  otlp_grpc/upstream:
-    endpoint: ${env:OTLP_UPSTREAM}
-```
-
-### Run the Collector in a Linux container
-
-For a local Docker host, you can build the same Collector for Linux and bind
-the OTLP port to localhost. Run these commands from `config/tracing`.
+Run [Jaeger](https://www.jaegertracing.io/docs/2.23/getting-started/) locally
+with Docker. The UI listens on port `16686`. Mapping Jaeger's OTLP port to
+`14317` on the host leaves `4317` available for the Collector.
 
 ```sh
-go run go.opentelemetry.io/collector/cmd/builder@v0.167.0 --config builder.yaml --skip-compilation
-arch=$(docker version --format '{{.Server.Arch}}')
-(cd bin && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="-s -w" -o mss-linux .)
-mkdir -p bin/traces
-docker run --rm -p 127.0.0.1:4317:4317 \
-  -e MSS_LISTEN=0.0.0.0:4317 -e MSS_OUTPUT=/out/mss-traces.jsonl \
-  -v "$PWD/bin/mss-linux:/collector:ro" -v "$PWD/collector.yaml:/collector.yaml:ro" \
-  -v "$PWD/bin/traces:/out" alpine:3.22 /collector --config=/collector.yaml
+docker run --rm -d --name mss-jaeger \
+  -p 127.0.0.1:16686:16686 -p 127.0.0.1:14317:4317 \
+  cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
 ```
 
-The container writes OTLP JSON lines to `bin/traces/mss-traces.jsonl` on the host.
+This demo uses plaintext OTLP and in-memory storage. Use synthetic requests
+and keep the endpoints local. Stopping Jaeger removes the traces.
+
+## Build and run the Collector
+
+Install [OpenTelemetry Collector Builder (OCB)](https://opentelemetry.io/docs/collector/extend/ocb/)
+as `ocb` on your `PATH` and use the Go version in the
+[processor module](../../processor/modelservingtraceprocessor/go.mod) or newer.
+We tested [builder.yaml](builder.yaml) with OCB v0.167.0.
+
+Run these commands from `config/tracing` so OCB can resolve the local processor.
+
+```sh
+ocb --config=builder.yaml
+./bin/mss-collector validate --config=collector.yaml
+./bin/mss-collector --config=collector.yaml
+```
+
+[collector.yaml](collector.yaml) receives OTLP/gRPC at `127.0.0.1:4317`
+(`MSS_LISTEN`) and forwards the processed traces to `127.0.0.1:14317`
+(`JAEGER_OTLP_ENDPOINT`). Point the model server at the Collector. Sending
+traces directly to Jaeger bypasses normalization.
+
+### Run the Collector in Docker (optional)
+
+To run the Collector in a container, keep Jaeger running and stop any host
+Collector using port `4317`. Run these commands from `config/tracing`.
+The Linux build replaces `bin/mss-collector`.
+
+```sh
+GOOS=linux GOARCH="$(docker version --format '{{.Server.Arch}}')" ocb --config=builder.yaml
+docker network create mss-tracing
+docker network connect mss-tracing mss-jaeger
+docker run --rm --network mss-tracing -p 127.0.0.1:4317:4317 \
+  -e MSS_LISTEN=0.0.0.0:4317 -e JAEGER_OTLP_ENDPOINT=mss-jaeger:4317 \
+  -v "$PWD/bin/mss-collector:/collector:ro" -v "$PWD/collector.yaml:/collector.yaml:ro" \
+  alpine:3.22 /collector --config=/collector.yaml
+```
 
 ## Start a server
 
-Use one server at a time with the OpenTelemetry SDK and OTLP exporter installed.
+In another terminal, start one server with the OpenTelemetry SDK and OTLP exporter installed.
 These commands assume all callers use the alias `trace-demo`, as configured in
 `collector.yaml`. Set `MODEL` to a local model directory or a model ID.
 
@@ -114,7 +119,7 @@ longer wait increases memory use and export latency. Size `num_traces` according
 
 ## Send a request
 
-From a second terminal, send a completion to the active server.
+From another terminal, send a completion to the active server.
 
 ```sh
 curl http://127.0.0.1:8000/v1/completions \
@@ -122,5 +127,28 @@ curl http://127.0.0.1:8000/v1/completions \
   -d '{"model":"trace-demo","prompt":"Count to ten","max_tokens":8}'
 ```
 
-After the aggregation wait, inspect the Collector output file for
-`inference_request` and its phase spans.
+## Inspect the trace in Jaeger
+
+1. Wait for the Collector to group the spans (45 seconds by default).
+2. Open [Jaeger Search](http://127.0.0.1:16686/). Select `vllm` or `sglang` under
+   **Service**, choose `inference_request` under **Span Name**, and click **Find Traces**.
+3. Open a trace. Select `inference.prefill` and expand **Attributes** to check
+   `gen_ai.inference.phase` and `model_serving_signals.phase.source`.
+
+The screenshots show how the example Collector processes synthetic OTLP traces
+for requests with eight output tokens.
+
+**vLLM** reports phase durations. The example Collector preserves those durations
+and marks their positions on the timeline as `estimated`.
+
+![Jaeger showing the vLLM request and three phases with estimated prefill timing](images/jaeger-vllm.png)
+
+**SGLang** provides stage timestamps, so the phase source is `derived`.
+Expand the native `Scheduler` span to compare its stages with the three phases.
+
+![Jaeger showing the SGLang scheduler and three phases with derived prefill timing](images/jaeger-sglang.png)
+
+## Clean up
+
+Stop the model server and Collector with Ctrl+C, then run `docker stop mss-jaeger`.
+If you ran the Collector in Docker, remove its network with `docker network rm mss-tracing`.
