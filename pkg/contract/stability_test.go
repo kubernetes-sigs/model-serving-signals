@@ -18,9 +18,12 @@ package contract
 
 import (
 	"flag"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/prometheus/otlptranslator"
@@ -33,11 +36,12 @@ var update = flag.Bool("update", false, "update the golden contract signals file
 // goldenSignal is the reviewable snapshot of a contract signal. Its stability level is carried in the
 // Description prefix (e.g. "[ALPHA] ..."), so bumping a signal's stability shows up as a diff here too.
 type goldenSignal struct {
-	Name           string `json:"name"`
-	Unit           string `json:"unit"`
-	Type           string `json:"type"`
-	PrometheusName string `json:"prometheusName"`
-	Description    string `json:"description"`
+	Name           string       `json:"name"`
+	Unit           string       `json:"unit"`
+	Type           string       `json:"type"`
+	PrometheusName string       `json:"prometheusName"`
+	Description    string       `json:"description"`
+	Attributes     []*Attribute `json:"attributes,omitempty"`
 }
 
 // TestSignalsGolden locks the contract: any change to a signal's name, unit, type, Prometheus name,
@@ -54,6 +58,7 @@ func TestSignalsGolden(t *testing.T) {
 			Type:           s.MetricTypeName,
 			PrometheusName: s.PrometheusName,
 			Description:    s.Description,
+			Attributes:     sortedAttributes(s.Attributes),
 		})
 	}
 	sort.Slice(snapshot, func(i, j int) bool { return snapshot[i].Name < snapshot[j].Name })
@@ -79,6 +84,13 @@ func TestSignalsGolden(t *testing.T) {
 	}
 }
 
+// sortedAttributes returns the attributes sorted by name, so the snapshot does not depend on map order.
+func sortedAttributes(attributes map[string]*Attribute) []*Attribute {
+	sorted := slices.Collect(maps.Values(attributes))
+	slices.SortFunc(sorted, func(a, b *Attribute) int { return strings.Compare(a.Name, b.Name) })
+	return sorted
+}
+
 // TestCounterSignal covers what the golden file does not yet: no contract signal is a counter.
 func TestCounterSignal(t *testing.T) {
 	signal, err := newSignal("gen_ai.server.test.tokens", "{token}", otlptranslator.MetricTypeMonotonicCounter, "Test token counter.", metrics.ALPHA)
@@ -87,5 +99,12 @@ func TestCounterSignal(t *testing.T) {
 	}
 	if signal.PrometheusName != "gen_ai_server_test_tokens_total" || signal.MetricTypeName != "counter" {
 		t.Errorf("PrometheusName = %s, MetricTypeName = %s; want gen_ai_server_test_tokens_total, counter", signal.PrometheusName, signal.MetricTypeName)
+	}
+}
+
+func TestNewSignalRejectsAttributeWithoutValues(t *testing.T) {
+	_, err := newSignal("gen_ai.test", secondsUnit, otlptranslator.MetricTypeHistogram, "test", metrics.ALPHA, &Attribute{Name: "gen_ai.test.attr"})
+	if err == nil {
+		t.Fatal("expected an error for an attribute without values")
 	}
 }

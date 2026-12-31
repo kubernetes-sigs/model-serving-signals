@@ -21,6 +21,9 @@ Each signal's description starts with its stability level, e.g. `[ALPHA] Number 
 | `gen_ai.server.time_per_output_token` | Alpha | Histogram | `s` (seconds) | Average time per output token after the first token, recorded per successful request. |
 | `gen_ai.server.request.queued` | Alpha | Gauge | `{request}` | Number of requests admitted by the server but not yet scheduled into a batch. |
 | `gen_ai.server.request.running` | Alpha | Gauge | `{request}` | Number of requests executing forward passes. |
+| `gen_ai.server.request.phase.duration{"gen_ai.inference.phase"="queue"}` | Alpha | Histogram | `s` (seconds) | Time a request spends in queue phase on the server. Must not overlap with other phases. |
+| `gen_ai.server.request.phase.duration{"gen_ai.inference.phase"="prefill"}` | Alpha | Histogram | `s` (seconds) | Time a request spends in prefill phase on the server. Must not overlap with other phases. |
+| `gen_ai.server.request.phase.duration{"gen_ai.inference.phase"="decode"}` | Alpha | Histogram | `s` (seconds) | Time a request spends in decode phase on the server. Must not overlap with other phases. |
 | `gen_ai.server.kv_cache.utilization` | Alpha | Gauge | `1` (ratio) | Fraction of the device KV cache in use by requests, from 0 to 1. Engines may count in fixed-size blocks or tokens; a partly filled block counts as used. Cached entries that can be evicted count as free. When an engine reports several series (for example per KV pool or data-parallel rank), combine them with max, not sum. |
 
 For seeing the mapping between an engine native metrics names and the model-server contract, visit the [Engine mappings](engine-mappings.md) page.

@@ -32,7 +32,7 @@ and import it in Grafana (**Dashboards → New → Import**), then pick your Pro
 | Row | Panels |
 | --- | --- |
 | Aggregated view | Request rate, running requests and queued requests, summed across everything selected |
-| Latency per workload | Request duration, time to first token and time per output token, at p50 and p99, for each workload |
+| Latency per workload | Request duration, time to first token, time per output token and request phase duration (queue, prefill, decode), at p50 and p99, for each workload |
 | Per pod | Request rate, running requests, queued requests and KV cache utilization for each pod |
 
 The **Per pod** row is where uneven load across replicas shows up, for example one pod's queue growing while the

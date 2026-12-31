@@ -156,7 +156,7 @@ gen_ai_server_test_tokens_total{engine="0",model_name="tiny"} 42
 }
 
 func TestCounterRejectsNativeGauge(t *testing.T) {
-	m, err := newMapping(testCounterSignal, "vllm:kv_cache_usage_perc")
+	m, err := newMapping(profile.Mapping{Signal: testCounterSignal, PromQL: "vllm:kv_cache_usage_perc"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestCounterRejectsNativeGauge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = m.selectMetrics(families)
+	_, err = m.selectMetrics(families, map[string]struct{}{})
 	if err == nil || !strings.Contains(err.Error(), "is a 'GAUGE', which cannot provide 'counter' signal") {
 		t.Errorf("selectMetrics error = %v, want the native gauge rejected for a counter signal", err)
 	}

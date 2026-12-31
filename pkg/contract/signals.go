@@ -20,6 +20,9 @@ package contract
 
 import (
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 
 	"github.com/prometheus/otlptranslator"
 	"go.opentelemetry.io/otel/semconv/v1.41.0/genaiconv"
@@ -33,6 +36,9 @@ var (
 	// otelMetricNamer applies the OpenTelemetry-to-Prometheus naming rules used by Prometheus itself:
 	// dots become underscores and unit/type suffixes (e.g. "_seconds", "_total") are appended.
 	otelMetricNamer = otlptranslator.NewMetricNamer("", otlptranslator.UnderscoreEscapingWithSuffixes)
+
+	// otelLabelNamer turns attribute names into Prometheus label names, e.g. dots become underscores.
+	otelLabelNamer = otlptranslator.LabelNamer{}
 )
 
 const (
@@ -40,6 +46,8 @@ const (
 	requestCounterUnit = "{request}"
 	// ratioUnit is the OTel unit for a dimensionless ratio.
 	ratioUnit = "1"
+	// secondsUnit is the OTel unit for durations.
+	secondsUnit = "s"
 )
 
 // init registers the contract signals. Adding a signal to the contract means adding it here.
@@ -55,6 +63,8 @@ func init() {
 	mustRegister(newSignal("gen_ai.server.request.queued", requestCounterUnit, otlptranslator.MetricTypeGauge, "Number of requests admitted by the server but not yet scheduled into a batch.", metrics.ALPHA))
 	mustRegister(newSignal("gen_ai.server.request.running", requestCounterUnit, otlptranslator.MetricTypeGauge, "Number of requests executing forward passes.", metrics.ALPHA))
 	mustRegister(newSignal("gen_ai.server.kv_cache.utilization", ratioUnit, otlptranslator.MetricTypeGauge, "Fraction of the device KV cache in use by requests, from 0 to 1. Engines may count in fixed-size blocks or tokens; a partly filled block counts as used. Cached entries that can be evicted count as free. When an engine reports several series (for example per KV pool or data-parallel rank), combine them with max, not sum.", metrics.ALPHA))
+	mustRegister(newSignal("gen_ai.server.request.phase.duration", secondsUnit, otlptranslator.MetricTypeHistogram, "Time a request spends in one phase on the server, broken down by phase. Each request records one observation per phase, so compute quantiles per phase; a quantile across all phases does not describe any request.", metrics.ALPHA,
+		&Attribute{Name: "gen_ai.inference.phase", AllowedValues: []string{"queue", "prefill", "decode"}}))
 }
 
 // mustRegister adds a signal to Signals. It panics on error, since init has no caller to return it to.
@@ -71,7 +81,7 @@ func newSignalFromGenAiInstrument(i genaiconvInstrument, t otlptranslator.Metric
 
 // newSignal builds a contract signal. The description is prefixed with the stability level, e.g. "[ALPHA] ...",
 // following the Kubernetes metrics convention for HELP text.
-func newSignal(name string, unit string, metricType otlptranslator.MetricType, description string, stability metrics.StabilityLevel) (*Signal, error) {
+func newSignal(name string, unit string, metricType otlptranslator.MetricType, description string, stability metrics.StabilityLevel, attributes ...*Attribute) (*Signal, error) {
 	metric := otlptranslator.Metric{Name: name, Unit: unit, Type: metricType}
 	prometheusName, err := otelMetricNamer.Build(metric)
 	if err != nil {
@@ -81,12 +91,34 @@ func newSignal(name string, unit string, metricType otlptranslator.MetricType, d
 
 	metricTypeName := typeName(metricType)
 
+	attrs := make(map[string]*Attribute, len(attributes))
+	for _, a := range attributes {
+		if err := initAttribute(a); err != nil {
+			return nil, fmt.Errorf("contract signal '%s': %w", name, err)
+		}
+		attrs[a.Name] = a
+	}
+
 	return &Signal{
 		Metric:         metric,
 		Description:    fmt.Sprintf("[%s] %s", stability, description),
 		PrometheusName: prometheusName,
 		MetricTypeName: metricTypeName,
+		Attributes:     attrs,
 	}, nil
+}
+
+// initAttribute checks an attribute and sets its Prometheus label name.
+func initAttribute(a *Attribute) error {
+	if len(a.AllowedValues) == 0 {
+		return fmt.Errorf("attribute '%s' declares no values", a.Name)
+	}
+	prometheusName, err := otelLabelNamer.Build(a.Name)
+	if err != nil {
+		return fmt.Errorf("attribute '%s' has an invalid name: %w", a.Name, err)
+	}
+	a.PrometheusName = prometheusName
+	return nil
 }
 
 // typeName returns a human-readable name for an instrument type, for logs and error messages.
@@ -122,9 +154,24 @@ type Signal struct {
 	Description    string
 	PrometheusName string
 	MetricTypeName string
+	Attributes     map[string]*Attribute
+}
+
+// Attribute is a contract attribute with a fixed set of allowed values.
+type Attribute struct {
+	Name           string   `json:"name"`
+	PrometheusName string   `json:"prometheusName"`
+	AllowedValues  []string `json:"allowedValues"`
 }
 
 // String returns a compact description of the signal for logs and error messages.
 func (s *Signal) String() string {
-	return fmt.Sprintf("{Name: %s, Unit: %s, Type: %s}", s.Name, s.Unit, s.MetricTypeName)
+	if len(s.Attributes) == 0 {
+		return fmt.Sprintf("{Name: %s, Unit: %s, Type: %s}", s.Name, s.Unit, s.MetricTypeName)
+	}
+	attrs := make([]string, 0, len(s.Attributes))
+	for _, name := range slices.Sorted(maps.Keys(s.Attributes)) {
+		attrs = append(attrs, fmt.Sprintf("%s=[%s]", name, strings.Join(s.Attributes[name].AllowedValues, ", ")))
+	}
+	return fmt.Sprintf("{Name: %s, Unit: %s, Type: %s, Attributes: %s}", s.Name, s.Unit, s.MetricTypeName, strings.Join(attrs, " "))
 }
