@@ -17,8 +17,9 @@ limitations under the License.
 // Package translator converts an engine's native metrics into contract signals.
 //
 // The Collector scrapes the engine on every Prometheus collection, looks up each contract signal's
-// PromQL selector in the engine profile, and emits matching samples under the contract name. A selected
-// native metric must have the same instrument type as the contract signal; the converter for each
+// PromQL selector, or sum of gauge selectors, in the engine profile, and emits matching samples under the
+// contract name.
+// A selected native metric must have the same instrument type as the contract signal; the converter for each
 // signal type is chosen by converterFor. Supporting a new engine means adding a profile, not code.
 package translator
 
@@ -57,10 +58,11 @@ func converterFor(signal *contract.Signal) (converter, error) {
 
 // mapping binds a contract signal to the engine's native metric that provides it.
 type mapping struct {
-	signal   *contract.Signal
-	native   string
-	convert  converter
-	selector *parser.VectorSelector
+	signal  *contract.Signal
+	native  string
+	convert converter
+	// selectors holds one selector, or the terms of a sum whose series are added per label set.
+	selectors []*parser.VectorSelector
 }
 
 // Collector is a prometheus.Collector that exposes an engine's metrics as contract signals.

@@ -198,10 +198,16 @@ type endpointPorts struct {
 	exporterMetrics int
 }
 
+// curler sends one HTTP request and returns the response body.
+// The checks depend on it instead of on cluster, so they can be tested with canned responses.
+type curler interface {
+	curl(ctx context.Context, url string, jsonBody []byte) (string, error)
+}
+
 // endpoints addresses the ports of one engine's Service, reached with curl
 // from the client pod.
 type endpoints struct {
-	cluster           *cluster
+	cluster           curler
 	host              string // the Service's DNS name
 	ports             endpointPorts
 	engineMetricsPath string // where the engine serves its native metrics
