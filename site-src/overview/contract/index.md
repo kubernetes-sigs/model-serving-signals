@@ -22,5 +22,9 @@ Each signal's description starts with its stability level, e.g. `[ALPHA] Number 
 | `gen_ai.server.request.queued` | Alpha | Gauge | `{request}` | Number of requests admitted by the server but not yet scheduled into a batch. |
 | `gen_ai.server.request.running` | Alpha | Gauge | `{request}` | Number of requests executing forward passes. |
 | `gen_ai.server.kv_cache.utilization` | Alpha | Gauge | `1` (ratio) | Fraction of the device KV cache in use by requests, from 0 to 1. Engines may count in fixed-size blocks or tokens; a partly filled block counts as used. Cached entries that can be evicted count as free. When an engine reports several series (for example per KV pool or data-parallel rank), combine them with max, not sum. |
+| `gen_ai.server.usage.input_tokens` | Alpha | Counter | `{token}` | Number of input (prompt) tokens, including cached tokens. A request's prompt is counted once, as soon as the engine can report it, which for some engines is when the request ends. |
+| `gen_ai.server.usage.cache_read.input_tokens` | Alpha | Counter | `{token}` | Number of input tokens read from a cache instead of computed. A subset of `gen_ai.server.usage.input_tokens`. |
+| `gen_ai.server.usage.computed.input_tokens` | Alpha | Counter | `{token}` | Number of input tokens the engine computed in prefill. A subset of `gen_ai.server.usage.input_tokens`. |
+| `gen_ai.server.usage.output_tokens` | Alpha | Counter | `{token}` | Number of output tokens, including the first one, counted as soon as the engine can report them, which for some engines is when the request ends. |
 
 For seeing the mapping between an engine native metrics names and the model-server contract, visit the [Engine mappings](engine-mappings.md) page.

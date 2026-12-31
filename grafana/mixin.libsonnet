@@ -127,6 +127,13 @@ local prometheus = g.query.prometheus;
         legend,
       ),
 
+    // Counter: per-second rate. Several series of one engine add up to its total.
+    local counterRate(metric, labels, legend) =
+      target(
+        '%s(rate(%s{%s}[$__rate_interval]))' % [sumBy(labels), metric, selector],
+        legend,
+      ),
+
     // Histogram: quantile from the bucket counters' rate, per workload.
     local latencyPanel(title, description, metric) =
       panel(
@@ -176,6 +183,22 @@ local prometheus = g.query.prometheus;
             'Requests admitted by the server but not yet scheduled into a batch (gen_ai.server.request.queued).',
             'short',
             [gaugeSum('gen_ai_server_request_queued', [], 'queued')],
+          ),
+          panel(
+            'Input tokens per second',
+            'Input tokens (gen_ai.server.usage.input_tokens), and the part of them read from a cache or computed in prefill. Not every engine provides all three signals.',
+            'short',
+            [
+              counterRate('gen_ai_server_usage_input_tokens_total', [], 'input'),
+              counterRate('gen_ai_server_usage_cache_read_input_tokens_total', [], 'cached'),
+              counterRate('gen_ai_server_usage_computed_input_tokens_total', [], 'computed'),
+            ],
+          ),
+          panel(
+            'Output tokens per second',
+            'Output tokens (gen_ai.server.usage.output_tokens). Some engines count them only when a request ends. Not every engine provides this signal.',
+            'short',
+            [counterRate('gen_ai_server_usage_output_tokens_total', [], 'output')],
           ),
           row.new('Latency per workload'),
           latencyPanel(

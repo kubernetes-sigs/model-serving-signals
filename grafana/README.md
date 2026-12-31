@@ -21,6 +21,7 @@ Every contract signal needs a panel; `make test` fails until a new signal has on
    | --- | --- | --- |
    | Gauge | `gaugeSum(metric, labels, legend)` | `sum(...)`, optionally `by` the given labels |
    | Gauge with unit `1` (a ratio) | `gaugeMax(metric, labels, legend)` | `max by (labels) (...)`, since a ratio can't be summed |
+   | Counter | `counterRate(metric, labels, legend)` | `sum(rate(...))`, optionally `by` the given labels |
    | Histogram | `latencyPanel(title, description, metric)` | `histogram_quantile()` per workload, so engines with different buckets are not mixed |
 
    For a gauge that differs between replicas, such as a queue or cache usage, also add it to the **Per pod** row.

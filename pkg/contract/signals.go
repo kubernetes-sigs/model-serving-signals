@@ -38,6 +38,8 @@ var (
 const (
 	// requestCounterUnit is the OTel annotation unit for request counts.
 	requestCounterUnit = "{request}"
+	// tokenUnit is the OTel annotation unit for token counts.
+	tokenUnit = "{token}"
 	// ratioUnit is the OTel unit for a dimensionless ratio.
 	ratioUnit = "1"
 )
@@ -55,6 +57,12 @@ func init() {
 	mustRegister(newSignal("gen_ai.server.request.queued", requestCounterUnit, otlptranslator.MetricTypeGauge, "Number of requests admitted by the server but not yet scheduled into a batch.", metrics.ALPHA))
 	mustRegister(newSignal("gen_ai.server.request.running", requestCounterUnit, otlptranslator.MetricTypeGauge, "Number of requests executing forward passes.", metrics.ALPHA))
 	mustRegister(newSignal("gen_ai.server.kv_cache.utilization", ratioUnit, otlptranslator.MetricTypeGauge, "Fraction of the device KV cache in use by requests, from 0 to 1. Engines may count in fixed-size blocks or tokens; a partly filled block counts as used. Cached entries that can be evicted count as free. When an engine reports several series (for example per KV pool or data-parallel rank), combine them with max, not sum.", metrics.ALPHA))
+
+	// Token counters named after the OpenTelemetry client counters gen_ai.client.inference.usage.*, which have no server equivalent yet.
+	mustRegister(newSignal("gen_ai.server.usage.input_tokens", tokenUnit, otlptranslator.MetricTypeMonotonicCounter, "Number of input (prompt) tokens, including cached tokens. A request's prompt is counted once, as soon as the engine can report it, which for some engines is when the request ends.", metrics.ALPHA))
+	mustRegister(newSignal("gen_ai.server.usage.cache_read.input_tokens", tokenUnit, otlptranslator.MetricTypeMonotonicCounter, "Number of input tokens read from a cache instead of computed. A subset of gen_ai.server.usage.input_tokens.", metrics.ALPHA))
+	mustRegister(newSignal("gen_ai.server.usage.computed.input_tokens", tokenUnit, otlptranslator.MetricTypeMonotonicCounter, "Number of input tokens the engine computed in prefill. A subset of gen_ai.server.usage.input_tokens.", metrics.ALPHA))
+	mustRegister(newSignal("gen_ai.server.usage.output_tokens", tokenUnit, otlptranslator.MetricTypeMonotonicCounter, "Number of output tokens, including the first one, counted as soon as the engine can report them, which for some engines is when the request ends.", metrics.ALPHA))
 }
 
 // mustRegister adds a signal to Signals. It panics on error, since init has no caller to return it to.

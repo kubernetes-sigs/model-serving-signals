@@ -35,3 +35,29 @@
   prometheusName: gen_ai_server_time_to_first_token_seconds
   type: histogram
   unit: s
+- description: '[ALPHA] Number of input tokens read from a cache instead of computed.
+    A subset of gen_ai.server.usage.input_tokens.'
+  name: gen_ai.server.usage.cache_read.input_tokens
+  prometheusName: gen_ai_server_usage_cache_read_input_tokens_total
+  type: counter
+  unit: '{token}'
+- description: '[ALPHA] Number of input tokens the engine computed in prefill. A subset
+    of gen_ai.server.usage.input_tokens.'
+  name: gen_ai.server.usage.computed.input_tokens
+  prometheusName: gen_ai_server_usage_computed_input_tokens_total
+  type: counter
+  unit: '{token}'
+- description: '[ALPHA] Number of input (prompt) tokens, including cached tokens.
+    A request''s prompt is counted once, as soon as the engine can report it, which
+    for some engines is when the request ends.'
+  name: gen_ai.server.usage.input_tokens
+  prometheusName: gen_ai_server_usage_input_tokens_total
+  type: counter
+  unit: '{token}'
+- description: '[ALPHA] Number of output tokens, including the first one, counted
+    as soon as the engine can report them, which for some engines is when the request
+    ends.'
+  name: gen_ai.server.usage.output_tokens
+  prometheusName: gen_ai_server_usage_output_tokens_total
+  type: counter
+  unit: '{token}'

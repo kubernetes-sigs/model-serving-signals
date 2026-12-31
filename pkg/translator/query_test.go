@@ -18,6 +18,7 @@ package translator
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -25,6 +26,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
 
+	"sigs.k8s.io/model-serving-signals/pkg/contract"
 	"sigs.k8s.io/model-serving-signals/pkg/profile"
 )
 
@@ -182,6 +184,80 @@ sglang:num_running_reqs{model_name="test",tp_rank="0",priority="gold"} 4
 			require.NoError(t, err)
 			require.NoError(t, testutil.CollectAndCompare(c, strings.NewReader(test.want),
 				"gen_ai_server_request_queued", "gen_ai_server_request_running"))
+		})
+	}
+}
+
+// One request with 10 input tokens, 4 of them cached, and 3 output tokens, as each engine exposes it.
+func TestCollectTokenCounters(t *testing.T) {
+	const (
+		input    = "gen_ai.server.usage.input_tokens"
+		cached   = "gen_ai.server.usage.cache_read.input_tokens"
+		computed = "gen_ai.server.usage.computed.input_tokens"
+		output   = "gen_ai.server.usage.output_tokens"
+	)
+	tests := []struct {
+		profile, exposition string
+		want                map[string]string // sample labels and value, by signal
+	}{
+		{
+			profile: "vllm.yaml",
+			exposition: `# TYPE vllm:prompt_tokens_total counter
+vllm:prompt_tokens_total{engine="0",model_name="m"} 10
+# TYPE vllm:prompt_tokens_by_source_total counter
+vllm:prompt_tokens_by_source_total{engine="0",model_name="m",source="local_compute"} 6
+vllm:prompt_tokens_by_source_total{engine="0",model_name="m",source="local_cache_hit"} 3
+vllm:prompt_tokens_by_source_total{engine="0",model_name="m",source="external_kv_transfer"} 1
+# TYPE vllm:prompt_tokens_cached_total counter
+vllm:prompt_tokens_cached_total{engine="0",model_name="m"} 4
+# TYPE vllm:generation_tokens_total counter
+vllm:generation_tokens_total{engine="0",model_name="m"} 3
+`,
+			want: map[string]string{
+				input:    `{engine="0",model_name="m"} 10`,
+				cached:   `{engine="0",model_name="m"} 4`,
+				computed: `{engine="0",model_name="m",source="local_compute"} 6`,
+				output:   `{engine="0",model_name="m"} 3`,
+			},
+		},
+		{
+			profile: "sglang.yaml",
+			exposition: `# TYPE sglang:prefill_effective_tokens_total counter
+sglang:prefill_effective_tokens_total{mode="input",model_name="m"} 6
+sglang:prefill_effective_tokens_total{mode="device_hit",model_name="m"} 4
+sglang:prefill_effective_tokens_total{mode="host_hit",model_name="m"} 0
+sglang:prefill_effective_tokens_total{mode="storage_hit",model_name="m"} 0
+`,
+			want: map[string]string{computed: `{mode="input",model_name="m"} 6`},
+		},
+		{
+			profile: "trt-llm.yaml",
+			exposition: `# TYPE trtllm_prompt_tokens_total counter
+trtllm_prompt_tokens_total{engine_type="pytorch",model_name="m"} 10
+# TYPE trtllm_prompt_cached_tokens_total counter
+trtllm_prompt_cached_tokens_total{engine_type="pytorch",model_name="m"} 4
+# TYPE trtllm_generation_tokens_total counter
+trtllm_generation_tokens_total{engine_type="pytorch",model_name="m"} 3
+`,
+			want: map[string]string{
+				input:  `{engine_type="pytorch",model_name="m"} 10`,
+				cached: `{engine_type="pytorch",model_name="m"} 4`,
+				output: `{engine_type="pytorch",model_name="m"} 3`,
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.profile, func(t *testing.T) {
+			prof, err := profile.New("../../config/profiles/" + test.profile)
+			require.NoError(t, err)
+			c, err := New(context.Background(), fakeScraper{exposition: test.exposition}, prof, testScrapeTimeout)
+			require.NoError(t, err)
+			var want strings.Builder
+			for name, sample := range test.want {
+				signal := contract.Signals[name]
+				fmt.Fprintf(&want, "# HELP %[1]s %[2]s\n# TYPE %[1]s counter\n%[1]s%[3]s\n", signal.PrometheusName, signal.Description, sample)
+			}
+			require.NoError(t, testutil.CollectAndCompare(c, strings.NewReader(want.String())))
 		})
 	}
 }

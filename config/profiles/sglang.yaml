@@ -13,3 +13,6 @@ signals:
   gen_ai.server.time_per_output_token: sglang:request_time_per_output_token_seconds # histogram, seconds
   gen_ai.server.request.queued: sglang:num_queue_reqs{priority=""} # gauge
   gen_ai.server.request.running: sglang:num_running_reqs{priority=""} # gauge
+  # The mode="input" series leaves out cache hits and the tokens of retracted requests that are prefilled again.
+  # Total, cached and output tokens are each split over several series, so they need a mapping that adds them (#107).
+  gen_ai.server.usage.computed.input_tokens: sglang:prefill_effective_tokens_total{mode="input"} # counter
