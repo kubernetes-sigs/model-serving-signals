@@ -1,0 +1,38 @@
+# Local demo only. The connection to Jaeger uses plaintext OTLP.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: ${env:MSS_LISTEN:-127.0.0.1:4317}
+
+processors:
+  # SGLang exports scheduler and tokenizer spans from different processes.
+  # Allow for request duration and both SDK export delays.
+  groupbytrace:
+    wait_duration: ${env:MSS_TRACE_WAIT:-45s}
+    num_traces: 1000
+  modelservingtrace:
+    services:
+      vllm:
+        engine: vllm
+        # Keep measured durations and label estimated span positions.
+        estimate_phase_timestamps: true
+        role: unified
+        model: trace-demo
+      sglang:
+        engine: sglang
+        role: unified
+        model: trace-demo
+
+exporters:
+  otlp_grpc/jaeger:
+    endpoint: ${env:JAEGER_OTLP_ENDPOINT:-127.0.0.1:14317}
+    tls:
+      insecure: true
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [groupbytrace, modelservingtrace]
+      exporters: [otlp_grpc/jaeger]
