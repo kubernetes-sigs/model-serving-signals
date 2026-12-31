@@ -63,6 +63,7 @@ E2E_KUBE_CONTEXT=kind-model-serving-signals-e2e \
   E2E_MANIFEST_DIR=$PWD/config/manifests/mocker/vllm \
   E2E_NAMESPACE=default \
   E2E_ENGINE_METRICS_PATH=/metrics \
+  E2E_OUTPUT_MODALITY=text \
   E2E_METRICS_EXPORTER_IMAGE=model-serving-signals/metrics-exporter:dev \
   go test -v ./test/e2e/...
 ```
@@ -101,6 +102,9 @@ The steps below show how to test real GPU model using vllm.
     E2E_METRICS_EXPORTER_IMAGE=${METRICS_EXPORTER_IMAGE} \
     make test-e2e
     ```
+
+    For vLLM-Omni, set `E2E_PROFILE=config/profiles/vllm-omni.yaml`, `E2E_MANIFEST_DIR=config/manifests/vllm-omni`
+    and `E2E_OUTPUT_MODALITY=image`: its example runs an image model.
 1. Optionally delete the namespace:
 
     ```shell
@@ -118,6 +122,7 @@ The table below shows all e2e tests configuration options:
 | `E2E_MANIFEST_DIR` | `config/manifests/mocker/vllm` | directory of manifests to deploy; a path relative to the repository root, or absolute |
 | `E2E_METRICS_EXPORTER_IMAGE` | unset | exporter image under test, deployed instead of the image in the manifests. When set, it is used as is, without building, and the cluster pulls it. When unset, `metrics-exporter` image is built from the working tree and loaded into the cluster. Required with `E2E_USE_KIND=false` |
 | `E2E_ENGINE_METRICS_PATH` | `/metrics` | path the engine serves its native metrics on; for example `/prometheus/metrics` for a real TRT-LLM server |
+| `E2E_OUTPUT_MODALITY` | `text` | what the deployed model generates: `text` or `image` |
 | `E2E_NAMESPACE` | `default` | namespace to deploy the client pod and the manifests into; it must already exist and is not deleted |
 | `E2E_KEEP_CLUSTER` | unset | keep the kind cluster after the run |
 | `E2E_KUBE_CONTEXT` | set by the automated scripts | kube context the Go test uses; the test skips when unset |

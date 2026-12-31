@@ -17,9 +17,9 @@
 # Runs the Go e2e test for one engine: it deploys the manifests in
 # E2E_MANIFEST_DIR and checks the exporter against the engine profile in
 # E2E_PROFILE. Both are required, as paths relative to the repository root or
-# absolute. E2E_NAMESPACE, the existing namespace to deploy into, and
-# E2E_ENGINE_METRICS_PATH, where the engine serves its native metrics, are
-# required too.
+# absolute. E2E_NAMESPACE, the existing namespace to deploy into,
+# E2E_ENGINE_METRICS_PATH, where the engine serves its native metrics, and
+# E2E_OUTPUT_MODALITY, what the model generates (text or image), are required too.
 #
 # USE_KIND=true: creates a new kind cluster for the run and deletes it on exit
 # unless E2E_KEEP_CLUSTER=true. The exporter image under test is
@@ -41,6 +41,7 @@ cd "${REPO_ROOT}"
 : "${E2E_MANIFEST_DIR:?must be set to the directory of manifests to deploy}"
 : "${E2E_NAMESPACE:?must be set to the namespace to deploy into}"
 : "${E2E_ENGINE_METRICS_PATH:?must be set to the path of the engine native metrics}"
+: "${E2E_OUTPUT_MODALITY:?must be set to what the model generates, text or image}"
 
 if [[ "${E2E_PROFILE}" != /* ]]; then # if E2E_PROFILE is relative path, prepend REPO_ROOT to make it full path.
     E2E_PROFILE="${REPO_ROOT}/${E2E_PROFILE}"
@@ -103,5 +104,6 @@ fi
 log "running Go e2e tests for profile '${E2E_PROFILE}' and manifests from dir '${E2E_MANIFEST_DIR}'"
 E2E_PROFILE="${E2E_PROFILE}" E2E_MANIFEST_DIR="${E2E_MANIFEST_DIR}" \
   E2E_NAMESPACE="${E2E_NAMESPACE}" E2E_ENGINE_METRICS_PATH="${E2E_ENGINE_METRICS_PATH}" \
+  E2E_OUTPUT_MODALITY="${E2E_OUTPUT_MODALITY}" \
   E2E_KUBE_CONTEXT="${E2E_KUBE_CONTEXT}" E2E_METRICS_EXPORTER_IMAGE="${E2E_METRICS_EXPORTER_IMAGE}" \
   go test -count=1 -v -timeout 45m ./test/e2e/...

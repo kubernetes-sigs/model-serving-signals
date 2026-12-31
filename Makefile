@@ -57,6 +57,8 @@ E2E_MANIFEST_DIR ?= config/manifests/mocker/vllm
 E2E_NAMESPACE ?= default
 # E2E_ENGINE_METRICS_PATH is the path the engine serves its native metrics on.
 E2E_ENGINE_METRICS_PATH ?= /metrics
+# E2E_OUTPUT_MODALITY is what the deployed model generates: text or image.
+E2E_OUTPUT_MODALITY ?= text
 
 # E2E_USE_KIND is used by the test-e2e target. When true, the tests run in a
 # new kind cluster. When false, they run against the current kubeconfig context,
@@ -127,6 +129,7 @@ update-contract-golden: ## Regenerate the contract signals golden file.
 test-e2e: kind ## Run end-to-end tests for one engine in a new kind cluster, or in the current cluster with E2E_USE_KIND=false.
 	PATH="$(LOCALBIN):$$PATH" E2E_PROFILE=$(E2E_PROFILE) E2E_MANIFEST_DIR=$(E2E_MANIFEST_DIR) \
 		E2E_NAMESPACE=$(E2E_NAMESPACE) E2E_ENGINE_METRICS_PATH=$(E2E_ENGINE_METRICS_PATH) \
+		E2E_OUTPUT_MODALITY=$(E2E_OUTPUT_MODALITY) \
 		USE_KIND=$(E2E_USE_KIND) ./hack/test-e2e.sh
 
 ##@ Grafana

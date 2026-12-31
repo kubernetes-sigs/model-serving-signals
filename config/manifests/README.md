@@ -60,6 +60,14 @@ Known limitation in TRT-LLM 1.3.0: `gen_ai.server.request.queued` can stay at 0 
 because TRT-LLM does not count its internal waiting queue.
 [NVIDIA/TensorRT-LLM#22031](https://github.com/NVIDIA/TensorRT-LLM/pull/22031) changes this for 1.4.0.
 
+## vLLM-Omni + exporter sidecar
+
+[`vllm-omni/`](vllm-omni/) is the same setup with an image model. vLLM-Omni fills its metrics only with `--log-stats`, and the exporter runs with `--profile=/config/profiles/vllm-omni.yaml`.
+
+```shell
+kubectl apply -f vllm-omni/
+```
+
 ## Mocker (CPU only)
 
 [`mocker/`](mocker/) runs each engine without a GPU. We use [Dynamo mocker](https://docs.nvidia.com/dynamo/knowledge-base/concepts/simulation/kubernetes-mocker)

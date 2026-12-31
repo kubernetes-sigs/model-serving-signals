@@ -97,13 +97,20 @@ func waitForInference(t *testing.T, ep endpoints, model string, timeout time.Dur
 	}
 }
 
-// infer sends a single chat completion request to the frontend.
-func infer(ctx context.Context, ep endpoints, model string, maxTokens int) error {
-	body, _ := json.Marshal(map[string]any{
-		"model":      model,
-		"messages":   []map[string]string{{"role": "user", "content": "hello"}},
-		"max_tokens": maxTokens,
-	})
+// infer sends a single chat completion request to the frontend. A larger length
+// keeps it running longer: it is the number of tokens or, for an image, of
+// denoising steps.
+func infer(ctx context.Context, ep endpoints, model string, length int) error {
+	request := map[string]any{
+		"model":    model,
+		"messages": []map[string]string{{"role": "user", "content": "hello"}},
+	}
+	if ep.outputModality == imageModality {
+		request["extra_body"] = map[string]any{"height": 512, "width": 512, "num_inference_steps": length}
+	} else {
+		request["max_tokens"] = length
+	}
+	body, _ := json.Marshal(request)
 	_, err := ep.cluster.curl(ctx, ep.inferenceURL("/v1/chat/completions"), body)
 	return err
 }

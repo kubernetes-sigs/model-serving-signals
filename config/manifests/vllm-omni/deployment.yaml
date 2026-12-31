@@ -1,0 +1,80 @@
+# Example: vLLM-Omni server for an image model with the model-serving-signals
+# metrics exporter running as a sidecar in a single pod.
+#
+# vLLM-Omni fills its metrics only with --log-stats. The exporter scrapes them on
+# localhost:8000/metrics, maps them onto the signal contract using the bundled
+# vLLM-Omni profile, and re-emits them on :9464 under engine-agnostic names.
+#
+# This runs Z-Image-Turbo, which downloads from Hugging Face without an access
+# request, so no Hugging Face token is needed. vLLM-Omni still needs a GPU node;
+# adjust the image, model, resources, and node selection for your cluster.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: z-image-turbo
+  labels:
+    app: z-image-turbo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: z-image-turbo
+  template:
+    metadata:
+      labels:
+        app: z-image-turbo
+    spec:
+      volumes:
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: "8Gi"
+      containers:
+        - name: engine
+          image: vllm/vllm-omni:v0.34.0
+          command: ["/bin/sh", "-c"]
+          args:
+            - "vllm serve Tongyi-MAI/Z-Image-Turbo --omni --port 8000 --log-stats"
+          ports:
+            - name: inference
+              containerPort: 8000
+          resources:
+            requests:
+              cpu: "4"
+              memory: 24Gi
+              nvidia.com/gpu: "1"
+            limits:
+              cpu: "10"
+              memory: 48Gi
+              nvidia.com/gpu: "1"
+          volumeMounts:
+            - name: shm
+              mountPath: /dev/shm
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 5
+        - name: metrics-exporter
+          image: us-central1-docker.pkg.dev/k8s-staging-images/model-serving-signals/metrics-exporter:main
+          args:
+            - --profile=/config/profiles/vllm-omni.yaml
+            - --engine-host=localhost
+            - --engine-metrics-port=8000
+            - --engine-metrics-path=/metrics
+            - --exporter-metrics-port=9464
+          ports:
+            - name: contract
+              containerPort: 9464
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: contract
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi

@@ -205,7 +205,14 @@ type endpoints struct {
 	host              string // the Service's DNS name
 	ports             endpointPorts
 	engineMetricsPath string // where the engine serves its native metrics
+	outputModality    string // what the model generates: textModality or imageModality
 }
+
+// Values of E2E_OUTPUT_MODALITY.
+const (
+	textModality  = "text"
+	imageModality = "image"
+)
 
 // Names of the Service ports the test reaches. An engine that serves its
 // native metrics on the inference port has no engine-metrics port.
@@ -219,6 +226,10 @@ const (
 // manifests, reached with curl from the client pod.
 func (c *cluster) serviceEndpoints(t *testing.T, manifests []*unstructured.Unstructured) endpoints {
 	t.Helper()
+	outputModality := requireEnv(t, "E2E_OUTPUT_MODALITY")
+	if outputModality != textModality && outputModality != imageModality {
+		t.Fatalf("E2E_OUTPUT_MODALITY is '%s', must be '%s' or '%s'", outputModality, textModality, imageModality)
+	}
 	for _, obj := range manifests {
 		if obj.GetKind() != "Service" {
 			continue
@@ -242,6 +253,7 @@ func (c *cluster) serviceEndpoints(t *testing.T, manifests []*unstructured.Unstr
 			host:              fmt.Sprintf("%s.%s.svc", obj.GetName(), c.namespace),
 			ports:             endpointPorts{inference: inference, engineMetrics: engineMetrics, exporterMetrics: exporterMetrics},
 			engineMetricsPath: requireEnv(t, "E2E_ENGINE_METRICS_PATH"),
+			outputModality:    outputModality,
 		}
 	}
 	t.Fatal("the manifests hold no Service to reach the engine through")
