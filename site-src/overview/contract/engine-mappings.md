@@ -55,9 +55,9 @@ autoscaling and dashboards work only with the contract metrics and do not depend
 
     | Contract Signal | PromQL |
     | --- | --- |
-    | `gen_ai.server.request.duration` | `tokenspeed:e2e_request_latency_seconds` |
+    | `gen_ai.server.request.duration` | `tokenspeed:request_time_seconds` |
     | `gen_ai.server.time_to_first_token` | `tokenspeed:time_to_first_token_seconds` |
-    | `gen_ai.server.time_per_output_token` | `tokenspeed:decode_time_per_output_token_seconds` |
+    | `gen_ai.server.time_per_output_token` | `tokenspeed:e2e_time_per_output_token_seconds` |
     | `gen_ai.server.request.queued` | `tokenspeed:num_requests_waiting` |
     | `gen_ai.server.request.running` | — |
     | `gen_ai.server.kv_cache.utilization` | — |
